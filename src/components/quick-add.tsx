@@ -5,7 +5,8 @@ import { InlineLoader } from "generative-loaders";
 import { MetalFx } from "metal-fx";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp } from "lucide-react";
-import { parseMessage } from "@/lib/parse";
+import { readMessage } from "@/app/(app)/read-message";
+import { matchParty, parseMessage } from "@/lib/parse";
 import { useData } from "@/lib/store";
 import { useActions } from "./actions";
 import { Dialog, icon } from "./ui";
@@ -18,15 +19,20 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const shown = useRef(true);
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
   const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-  const read = () => {
+  const read = async () => {
     if (reading) return;
     if (!text.trim()) return setError("Paste a message first");
+    if (text.length > 4000) return setError("That is too long. Paste one order at a time");
     setReading(true);
-    // Read on this device. The short wait shows that something happened before the form opens.
-    timer.current = setTimeout(() => open({ t: "order", from: { ...parseMessage(text, { customers, markets }), message: text.trim() } }), 700);
+    const known = { customers, markets };
+    // No signal, or the AI is down: read it on this device instead.
+    const r = await readMessage(text).catch(() => null);
+    // Closed while it was reading, so nothing should pop up.
+    if (!shown.current) return;
+    open({ t: "order", from: { ...(r ? { ...r, ...matchParty(r.party, r.channel, known) } : { ...parseMessage(text, known), simple: true }), message: text.trim() } });
   };
   return (
     <Dialog title="Add from WhatsApp" note="Paste the customer's message. You check the order before it is saved" onClose={onClose} dirty={Boolean(text) && !reading}>

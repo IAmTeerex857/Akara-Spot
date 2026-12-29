@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { balanceOf, figures, orderTotal, performance, summarizeStops } from "../src/lib/calc.ts";
-import { parseMessage } from "../src/lib/parse.ts";
+import { matchParty, parseMessage } from "../src/lib/parse.ts";
 import { addDays, inPeriod, today } from "../src/lib/dates.ts";
 import { PRODUCTS, seed } from "./fixtures/sample.ts";
 import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
@@ -57,6 +57,15 @@ test("WhatsApp messages", () => {
   assert.deepEqual(p("three loaves of bread and a sausage roll pls").items, [{ productId: "agege", qty: 3 }, { productId: "sausage", qty: 1 }]);
   assert.equal(p("Bola Akinwale here, 6 meat pies").partyId, db.customers[1].id);
   assert.deepEqual(p("Do you open on Sunday?").items, []);
+});
+test("a name read by the AI links to a saved one only when it is certain", () => {
+  const known = { customers: [{ id: "c1", name: "Ada" }], markets: [{ id: "m1", name: "Mile 12 Market, Stall 14" }, { id: "m2", name: "Oyingbo Market, Row B" }, { id: "m3", name: "Oyingbo Market, Row C" }] };
+  assert.deepEqual(matchParty("mile 12", "direct", known), { party: "Mile 12 Market, Stall 14", partyId: "m1", channel: "market" });
+  assert.deepEqual(matchParty("Oyingbo Market", "market", known), { party: "Oyingbo Market", channel: "market" });
+  assert.equal(matchParty("oyingbo market, row c", "market", known).partyId, "m3");
+  assert.equal(matchParty("ADA", "direct", known).partyId, "c1");
+  assert.equal(matchParty("Adaeze", "direct", known).partyId, undefined);
+  assert.equal(matchParty("", "direct", known).partyId, undefined);
 });
 test("CSV is quoted and formula-safe", () => {
   assert.equal(cell('Stall "14", Ketu'), '"Stall ""14"", Ketu"');

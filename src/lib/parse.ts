@@ -1,7 +1,7 @@
 import type { Channel } from "./types.ts";
 
 /**
- * Stand-in for the AI reader, so the WhatsApp flow can be tried before the backend exists.
+ * The simple reader. It works on the device and steps in when the AI reader cannot be reached.
  * It only pre-fills the order form. Nothing here saves anything.
  */
 export interface ParsedMessage {
@@ -9,6 +9,10 @@ export interface ParsedMessage {
   partyId?: string;
   channel: Channel;
   items: { productId: string; qty: number }[];
+  /** Asked for, but not something we could put on the order. */
+  missed?: string[];
+  /** Read without the AI, so it deserves a closer look. */
+  simple?: boolean;
 }
 interface Known {
   customers: { id: string; name: string }[];
@@ -28,6 +32,22 @@ const NOT_NAMES = new Set("at in the a an on coming interested ordering looking 
 
 const productOf = (alias: string) => PRODUCTS.find(([, a]) => new RegExp(`^(?:${a})$`, "i").test(alias))?.[0];
 const title = (s: string) => s.replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
+
+/** Links a name to a saved customer or market, but only when there is no doubt which one it is. */
+export function matchParty(name: string, channel: Channel, known: Known): Pick<ParsedMessage, "party" | "partyId" | "channel"> {
+  const flat = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+  const n = flat(name);
+  const none = { party: name.trim(), channel };
+  if (!n) return none;
+  const place = (s: string) => flat(s).split(",")[0].trim().replace(/\s+market$/, "");
+  const customers = known.customers.filter((c) => flat(c.name) === n);
+  const exact = known.markets.filter((m) => flat(m.name) === n);
+  const markets = exact.length ? exact : n.includes(",") ? [] : known.markets.filter((m) => place(m.name) === place(n));
+  const asMarket = markets.length === 1 && (channel === "market" || !customers.length);
+  if (asMarket) return { party: markets[0].name, partyId: markets[0].id, channel: "market" };
+  if (customers.length === 1 && (!markets.length || channel !== "market")) return { party: customers[0].name, partyId: customers[0].id, channel: "direct" };
+  return none;
+}
 
 export function parseMessage(message: string, known: Known): ParsedMessage {
   const raw = message.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();

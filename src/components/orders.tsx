@@ -90,6 +90,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
             <div className="rounded-2xl bg-sunken p-4">
               <p className="font-medium">{from.items.length ? "Check this before you save" : "No products found in that message"}</p>
               <p className="mt-1 whitespace-pre-wrap break-words text-ink-2">{from.message}</p>
+              {Boolean(from.missed?.length) && <p className="mt-3 break-words text-warn">Not on this order: {from.missed!.join(", ")}</p>}
+              {from.simple && <p className="mt-3 text-warn">AI reading was not available, so this may have missed something</p>}
             </div>
           )}
           <Segmented full label="Channel" value={channel} onChange={change} options={CHANNELS} />
