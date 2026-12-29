@@ -62,7 +62,7 @@ export function useMoney() {
   const id: Currency = rate ? picked : "TRY";
   const to = (n: number) => n * (rate ?? 1);
   return {
-    id, picked, quote: id === "TRY" ? undefined : rates[id], failed, to,
+    id, picked, failed, to,
     /** A recorded amount, in the currency being shown. */
     amount: (n: number) => format(to(n), id),
     short: (n: number) => compact(to(n), id),

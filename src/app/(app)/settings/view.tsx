@@ -7,7 +7,7 @@ import { ThemeToggle } from "@/components/shell";
 import { Button, Card, CardHead, Field, Input, MoneyInput, PageHeader, Problem, icon, useSave } from "@/components/ui";
 import { download } from "@/lib/csv";
 import { formatDate, today } from "@/lib/dates";
-import { useMe } from "@/lib/me";
+import { isOffice, useMe } from "@/lib/me";
 import { type Deleted, fullBackup, recentlyDeleted, savePrices, setDeleted, useData } from "@/lib/store";
 import { changePassword } from "./actions";
 import { Team } from "./team";
@@ -25,6 +25,8 @@ export function Settings() {
         <Card className="flex flex-wrap items-center justify-between gap-4 p-5 md:px-6"><div><h2 className="text-base">Appearance</h2><p className="text-[13px] text-ink-3">Follows your device until you choose</p></div><div className="w-full sm:w-60"><ThemeToggle /></div></Card>
         {owner && <Trash />}
         {owner && <Backup />}
+        {/* The naira rate is free in return for this link. */}
+        {isOffice(me) && <p className="px-5 text-[13px] text-ink-3 md:px-6">Naira street rate from <a href="https://tradenaira.com" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">tradeNAIRA</a></p>}
       </div>
     </>
   );
