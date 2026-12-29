@@ -1,5 +1,5 @@
 import { type Debt, count, sum } from "../calc.ts";
-import { lira } from "../money.ts";
+import { format, lira } from "../money.ts";
 import { ROLES, type Role } from "../types.ts";
 import { type Email, oneLine } from "./template.ts";
 
@@ -96,5 +96,22 @@ export function orderWaiting(v: { name: string; items: { name: string; qty: numb
       after: v.missed.length ? `Also asked for, but not on your menu or not clear: ${v.missed.map(oneLine).join(", ")}.` : undefined,
     },
     why: "You get this for every WhatsApp order because you are an owner.",
+  };
+}
+
+/** When money came in through a payment link but does not match what the order owed. */
+export function linkNeedsCheck(v: { party: string; lira: number; naira: number; credited: number; reason: "extra" | "amount"; site: string }): Email {
+  const who = oneLine(v.party) || "a customer";
+  return {
+    subject: `Check a payment from ${who}`,
+    preview: v.reason === "extra" ? "It is more than the order owed" : "The amount was not what we asked for",
+    title: "A payment needs a look.",
+    subtitle: v.reason === "extra" ? "More came in than was owed." : "The amount was different.",
+    lead: v.reason === "extra"
+      ? `${who} paid ${lira(v.lira)} with a payment link, but the order only owed ${lira(v.credited)} by then. It may also have been paid in cash. You may need to give some back.`
+      : `${who} paid with a payment link, but not the exact amount we asked for. The order is still unpaid until you check Bachs and record what came in.`,
+    button: { label: "Open orders", href: `${v.site}/orders` },
+    section: { title: "The payment link", facts: [{ value: lira(v.lira), label: "what the link was for" }, { value: format(v.naira, "NGN"), label: "in naira" }] },
+    why: "You got this because you are an owner and money came in that does not match an order.",
   };
 }

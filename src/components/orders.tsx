@@ -1,17 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Pencil } from "lucide-react";
+import { Copy, Link2, Pencil } from "lucide-react";
+import { type LinkResult, paymentLink } from "@/app/(app)/orders/actions";
 import { balanceOf, byName, count, orderTotal, paidOn } from "@/lib/calc";
 import { useMoney } from "@/lib/currency";
-import { formatDate, formatLong, today } from "@/lib/dates";
-import { lira } from "@/lib/money";
+import { BUSINESS_TZ, formatDate, formatLong, today } from "@/lib/dates";
+import { format, lira } from "@/lib/money";
 import { messageText } from "@/lib/requests";
 import type { ParsedMessage } from "@/lib/parse";
 import { newId, recordPayment, saveOrder, useData } from "@/lib/store";
 import { CHANNELS, type Channel, type Order, type PaymentStatus } from "@/lib/types";
 import { useActions } from "./actions";
 import { PartyInput } from "./party";
+import { WhatsAppIcon } from "./whatsapp-icon";
 import { Badge, Button, DeleteButton, Dialog, Dot, Field, Input, MoneyInput, Problem, QtyInput, Rolling, Segmented, cx, icon, useSave } from "./ui";
 
 export const channelLabel = (c: Channel) => CHANNELS.find((x) => x.id === c)!.label;
@@ -187,15 +189,46 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
               <Button variant="primary" className="mt-3 w-full" disabled={busy} onClick={record}>{busy ? "Saving" : amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
             </div>
           )}
+          {o.payment === "pending" && <PayLink key={owed} order={o} />}
           {o.payments.length > 0 && (
             <div>
               <h3 className="mb-1 text-sm">Payments</h3>
-              <ul className="divide-y divide-line">{o.payments.map((p) => <li key={p.id} className="flex justify-between py-2.5"><span className="text-ink-2">{formatDate(p.date)}</span><span className="fig">{show(p.amount)}</span></li>)}</ul>
+              <ul className="divide-y divide-line">{o.payments.map((p) => <li key={p.id} className="flex justify-between py-2.5"><span className="text-ink-2">{formatDate(p.date)}{p.via === "link" && ", paid online"}</span><span className="fig">{show(p.amount)}</span></li>)}</ul>
             </div>
           )}
           <p className="text-[13px] text-ink-3">{count(o.items.reduce((n, i) => n + i.qty, 0), "unit")} in this order</p>
         </div>
       )}
     </Dialog>
+  );
+}
+
+/** A page where the customer pays exactly what is owed. The order marks itself paid when the money lands. */
+function PayLink({ order }: { order: Order }) {
+  const { toast } = useActions();
+  const { busy, problem, run } = useSave();
+  const [link, setLink] = useState<Extract<LinkResult, { ok: true }> | null>(null);
+  const make = () => run(async () => {
+    const r = await paymentLink(order.id).catch(() => ({ ok: false as const, error: "No connection. Check your signal, then try again" }));
+    if (!r.ok) throw new Error(r.error);
+    setLink(r);
+  });
+  const words = link && `Akara Spot: please pay ${lira(link.lira)} (${format(link.naira, "NGN")}) here: ${link.url}`;
+  const until = link && new Date(link.expiresAt).toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: BUSINESS_TZ });
+  return (
+    <div className="rounded-2xl border border-line p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0"><p className="font-medium">Payment link</p><p className="text-[13px] text-ink-3">{link ? `${format(link.naira, "NGN")} for ${lira(link.lira)}, works until ${until}` : "Paid online, in naira or dollars"}</p></div>
+        {!link && <Button disabled={busy} onClick={make}><Link2 {...icon} />{busy ? "Making it" : "Make link"}</Button>}
+      </div>
+      {link && (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Button onClick={() => void navigator.clipboard.writeText(link.url).then(() => toast("Link copied"), () => toast("Could not copy it. Open the link instead"))}><Copy {...icon} />Copy link</Button>
+          <a href={`https://wa.me/?text=${encodeURIComponent(words!)}`} target="_blank" rel="noreferrer" className="press inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 font-medium hover:border-ink-3 md:h-10"><WhatsAppIcon {...icon} />Send</a>
+          <a href={link.url} target="_blank" rel="noreferrer" className="col-span-2 truncate text-[13px] text-accent-ink hover:underline">{link.url}</a>
+        </div>
+      )}
+      <Problem className="mt-3">{problem}</Problem>
+    </div>
   );
 }

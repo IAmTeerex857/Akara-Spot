@@ -10,6 +10,7 @@ import { compact, format, rateOf, readRates } from "../src/lib/money.ts";
 import { draftOf, messageText } from "../src/lib/requests.ts";
 import { incoming, signed } from "../src/lib/whatsapp.ts";
 import { createHmac } from "node:crypto";
+import { fromBachs, priceOf } from "../src/lib/bachs.ts";
 import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
 
 const db = seed("2026-12-29");
@@ -139,4 +140,16 @@ test("the owner's email about a WhatsApp order", () => {
   assert.equal(e.subject, "New WhatsApp order from Ada <b> Bcc: x@y.z, ₺2,420");
   assert.ok(e.html.includes("https://x.test/whatsapp") && e.html.includes("small chops") && !e.html.includes("<b>"));
   assert.ok(e.text.includes("Agege Bread: ₺420 (Quantity 3)"));
+});
+
+test("a payment link asks for the right amount", () => {
+  assert.deepEqual(priceOf(420, 51.675, 1498.75), { naira: 12182, pricing: { currency: "NGN", amount: "12182.00", currency_options: { USD: "8.13" } } });
+  assert.deepEqual(priceOf(50, 50, 1500), { naira: 1500, pricing: { currency: "NGN", amount: "1500.00", currency_options: { USD: "1.00" } } });
+  assert.equal("currency_options" in priceOf(20, 50, 1500).pricing, false);
+});
+test("only payments signed by Bachs count", () => {
+  const now = 1_798_567_200_000, t = now / 1000, raw = '{"a":1}', v = (s: string, at = t) => createHmac("sha256", s).update(`${at}.${raw}`).digest("hex");
+  assert.ok(fromBachs(raw, `t=${t},v1=${v("s")}`, "s", now) && fromBachs(raw, `t=${t},v1=${v("old")},v1=${v("s")}`, "s", now));
+  for (const h of [null, "", `t=${t}`, `t=${t},v1=${v("x")}`, `t=${t},v1=`, `v1=${v("s")}`, `t=${t - 301},v1=${v("s", t - 301)}`, `t=${t + 1},v1=${v("s")}`]) assert.ok(!fromBachs(raw, h, "s", now));
+  assert.ok(!fromBachs('{"a":2}', `t=${t},v1=${v("s")}`, "s", now));
 });

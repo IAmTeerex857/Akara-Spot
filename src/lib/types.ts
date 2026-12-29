@@ -51,6 +51,8 @@ export interface Payment {
   id: string;
   amount: number;
   date: string;
+  /** Set when the customer paid online, so nobody recorded it by hand. */
+  via?: "link";
 }
 export interface Order extends Rec {
   channel: Channel;
