@@ -7,6 +7,9 @@ import { PRODUCTS, seed } from "./fixtures/sample.ts";
 import { welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
 import { render } from "../src/lib/email/template.ts";
 import { compact, format, rateOf, readRates } from "../src/lib/money.ts";
+import { draftOf, messageText } from "../src/lib/requests.ts";
+import { incoming, signed } from "../src/lib/whatsapp.ts";
+import { createHmac } from "node:crypto";
 import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
 
 const db = seed("2026-12-29");
@@ -101,4 +104,33 @@ test("amounts are kept in lira and shown in four currencies", () => {
   assert.deepEqual(readRates(null), {});
   assert.deepEqual([format(-0.001, "USD"), format(-12.5, "USD"), format(-0.2)], ["$0.00", "-$12.50", "₺0"]);
   assert.deepEqual([compact(1500), compact(2000), compact(500), compact(999_960), compact(0.5, "USD"), compact(20, "USD")], ["₺1.5k", "₺2k", "₺500", "₺1m", "$0.50", "$20"]);
+});
+
+/* WhatsApp */
+const delivery = (messages: object[], number = "111") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: number }, contacts: [{ profile: { name: "Ada" }, wa_id: "905330000001", user_id: "CY.1" }], messages } }] }] });
+const said = (m: object) => ({ from: "905330000001", from_user_id: "CY.1", id: "wamid.1", timestamp: "1798567200", ...m });
+test("only deliveries signed by Meta are accepted", () => {
+  const raw = Buffer.from('{"a":"\u00e9"}'), good = `sha256=${createHmac("sha256", "s").update(raw).digest("hex")}`;
+  assert.ok(signed(raw, good, "s"));
+  assert.ok(!signed(raw, good, "other") && !signed(Buffer.from("{}"), good, "s") && !signed(raw, null, "s") && !signed(raw, "sha256=", "s"));
+});
+test("WhatsApp deliveries become plain messages", () => {
+  const one = (m: object) => incoming(delivery([said(m)]), "111")[0];
+  assert.deepEqual(one({ type: "text", text: { body: " 2 bread\u0000 " } }), { id: "wamid.1", sender: "CY.1", phone: "+905330000001", name: "Ada", kind: "text", text: "2 bread", at: new Date(1798567200000).toISOString() });
+  assert.equal(one({ type: "button", button: { text: "Yes" } }).text, "Yes");
+  assert.equal(one({ type: "interactive", interactive: { type: "list_reply", list_reply: { id: "x", title: "Agege Bread" } } }).text, "Agege Bread");
+  assert.equal(one({ type: "image", image: { caption: "this one", id: "9" } }).text, "this one");
+  assert.deepEqual([one({ type: "audio", audio: { id: "9" } }).kind, one({ type: "audio", audio: {} }).text], ["audio", ""]);
+  // Someone with a username and no phone number.
+  assert.deepEqual([one({ type: "text", text: { body: "hi" }, from: undefined }).sender, one({ type: "text", text: { body: "hi" }, from: undefined }).phone], ["CY.1", ""]);
+  assert.equal(one({ type: "reaction", reaction: { emoji: "x" } }), undefined);
+  assert.equal(incoming(delivery([said({ type: "text", text: { body: "hi" } })], "222"), "111").length, 0);
+  for (const junk of [null, {}, { entry: 5 }, { entry: [{ changes: [{ field: "messages" }] }] }, delivery([{ id: 5 }]), { entry: [{ changes: [{ field: "messages", value: { statuses: [{}] } }] }] }]) assert.deepEqual(incoming(junk), []);
+});
+test("a request becomes a draft order for the right person", () => {
+  const r = { id: "r", createdAt: 0, phone: "+234 803 000 1111", name: "Ada", status: "waiting" as const, messages: [{ id: "1", kind: "text", text: "2 bread", at: "" }, { id: "2", kind: "audio", text: "", at: "" }] };
+  const known = { customers: [], markets: [{ ...db.markets[0], phone: "0803 000 1111" }] };
+  assert.equal(messageText(r), "2 bread\nVoice note");
+  assert.deepEqual([draftOf(r, known).partyId, draftOf(r, known).channel, draftOf(r, known).items], [db.markets[0].id, "market", [{ productId: "agege", qty: 2 }]]);
+  assert.equal(draftOf({ ...r, phone: "" }, known).party, "Ada");
 });

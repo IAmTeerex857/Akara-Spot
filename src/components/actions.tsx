@@ -6,16 +6,15 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef
 import { Check } from "lucide-react";
 import type { Collection, Customer, DB, Driver, Expense, Market, Order, Route } from "@/lib/types";
 import { setDeleted, useStore, whenFresh } from "@/lib/store";
-import type { ParsedMessage } from "@/lib/parse";
 import { Button, Dialog, Problem, icon, useSave } from "./ui";
-import { OrderDetail, OrderForm } from "./orders";
+import { OrderDetail, OrderForm, type OrderSource } from "./orders";
 import { CustomerForm, DriverForm, ExpenseForm, MarketForm, RouteForm } from "./forms";
 import { CommandMenu } from "./command";
 
 const QuickAdd = dynamic(() => import("./quick-add").then((m) => m.QuickAdd), { ssr: false });
 
 export type Modal =
-  | { t: "order"; order?: Order; from?: ParsedMessage & { message: string } }
+  | { t: "order"; order?: Order; from?: OrderSource }
   | { t: "detail"; id: string }
   | { t: "quick" }
   | { t: "command" }

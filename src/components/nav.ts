@@ -1,9 +1,11 @@
 import { Banknote, House, ReceiptText, Route, Settings2, Store, Truck, Users } from "lucide-react";
+import { WhatsAppIcon } from "./whatsapp-icon";
 import type { Me } from "@/lib/types";
 
 export const NAV = [
   { group: "", items: [{ href: "/", label: "Dashboard", icon: House }] },
   { group: "Sales", items: [
+    { href: "/whatsapp", label: "WhatsApp", icon: WhatsAppIcon },
     { href: "/orders", label: "Orders", icon: ReceiptText },
     { href: "/customers", label: "Customers", icon: Users },
     { href: "/markets", label: "Markets", icon: Store },

@@ -12,6 +12,9 @@ import type { Collection, DB, Me, Order, Product } from "./types.ts";
 /* The records on screen, kept in step with the database. Forms hold their own state, so an update here never clears one. */
 
 const COLLECTIONS: Collection[] = ["orders", "customers", "markets", "expenses", "drivers", "routes", "deliveries"];
+/** Also loaded and kept live, but never edited or deleted like the rest. */
+const LOADED = [...COLLECTIONS, "requests"] as const;
+type Loaded = (typeof LOADED)[number];
 interface State {
   db: DB | null;
   /** False while the records on screen are the copy this device kept from last time. */
@@ -56,8 +59,13 @@ const fail = (e: ApiError): never => { throw new Error(explain(e)); };
 
 /* Loading */
 const PAGE = 1000;
-async function all(table: Collection): Promise<Row[]> {
-  const page = (n: number, count?: "exact") => supabase().from(table).select("*", { count }).is("deleted_at", null).order("id").range(n * PAGE, (n + 1) * PAGE - 1);
+async function all(table: Loaded): Promise<Row[]> {
+  const wanted = (count?: "exact") => {
+    const q = supabase().from(table).select("*", { count });
+    // Requests that were dealt with stay in view for two weeks.
+    return table === "requests" ? q.or(`status.eq.waiting,updated_at.gt.${new Date(Date.now() - 14 * 864e5).toISOString()}`) : q.is("deleted_at", null);
+  };
+  const page = (n: number, count?: "exact") => wanted(count).order("id").range(n * PAGE, (n + 1) * PAGE - 1);
   const first = await page(0, "exact");
   if (first.error) throw first.error;
   const rest = await Promise.all(Array.from({ length: Math.max(0, Math.ceil((first.count ?? 0) / PAGE) - 1) }, (_, i) => page(i + 1)));
@@ -76,12 +84,12 @@ export function load(): Promise<void> {
       const [products, settings, ...lists] = await Promise.all([
         supabase().from("products").select("*").order("sort"),
         supabase().from("settings").select("*").single(),
-        ...COLLECTIONS.map(all),
+        ...LOADED.map(all),
       ]);
       if (products.error) throw products.error;
       if (settings.error) throw settings.error;
       const next = { products: products.data.map(toProduct), staffSeeFinancials: settings.data.staff_see_financials } as DB;
-      COLLECTIONS.forEach((c, i) => { (next[c] as unknown[]) = lists[i].map((r) => fromRow(c, r)); });
+      LOADED.forEach((c, i) => { (next[c] as unknown[]) = lists[i].map((r) => fromRow(c, r)); });
       loadedAt = Date.now();
       set({ db: next, fresh: true, failed: false });
     } catch {
@@ -110,8 +118,8 @@ function apply({ table, row }: Change) {
     return;
   }
   if (table === "products") return set({ db: { ...db, products: db.products.map((p) => (p.id === row.id ? toProduct(row) : p)) } });
-  const c = table as Collection;
-  if (!COLLECTIONS.includes(c)) return;
+  const c = table as Loaded;
+  if (!LOADED.includes(c)) return;
   const rec = fromRow(c, row);
   const list = db[c] as { id: string; updatedAt?: number }[];
   const was = list.find((r) => r.id === rec.id);
@@ -174,11 +182,20 @@ export async function saveOrder(o: Pick<Order, "id" | "channel" | "partyId" | "p
   });
   if (error) return fail(error);
   apply({ table: "orders", row: data });
+  // An order made from a WhatsApp request has its id. The database has settled the request, so show that now.
+  const db = state.db;
+  if (db?.requests.some((r) => r.id === o.id && r.status === "waiting")) set({ db: { ...db, requests: db.requests.map((r) => (r.id === o.id ? { ...r, status: "ordered" } : r)) } });
 }
 export async function recordPayment(orderId: string, paymentId: string, amount: number) {
   const { data, error } = await supabase().rpc("record_payment", { p_order: orderId, p_payment: paymentId, p_amount: amount });
   if (error) return fail(error);
   apply({ table: "orders", row: data });
+}
+/** Sets a WhatsApp request aside, or puts it back in the queue. */
+export async function setWaiting(id: string, waiting: boolean) {
+  const { data, error } = await supabase().rpc("set_request_waiting", { p_id: id, p_waiting: waiting });
+  if (error) return fail(error);
+  apply({ table: "requests", row: data });
 }
 export async function setDeleted(c: Collection, id: string, deleted: boolean) {
   const { data, error } = await supabase().from(c).update({ deleted_at: deleted ? new Date().toISOString() : null }).eq("id", id).select().single();
@@ -246,7 +263,7 @@ export async function recentlyDeleted(): Promise<Deleted[]> {
 }
 export async function fullBackup(): Promise<string> {
   const out: Record<string, Row[]> = {};
-  for (const t of ["products", "settings", ...COLLECTIONS]) {
+  for (const t of ["products", "settings", ...LOADED]) {
     out[t] = [];
     for (let n = 0; ; n++) {
       const { data, error } = await supabase().from(t).select("*").order("id").range(n * PAGE, (n + 1) * PAGE - 1);

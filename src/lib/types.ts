@@ -113,6 +113,17 @@ export interface Delivery extends Rec {
   unitsByProduct: Record<string, number>;
 }
 
+/** Everything one person has sent on WhatsApp since they were last dealt with. */
+export interface WhatsAppRequest extends Rec {
+  phone: string;
+  name: string;
+  /** Oldest first. The text is empty for things like voice notes. */
+  messages: { id: string; kind: string; text: string; at: string }[];
+  /** What the AI made of them. Missing until it has read the latest one. */
+  reading?: { party: string; channel: Channel; items: { productId: string; qty: number }[]; missed: string[]; simple?: boolean };
+  status: "waiting" | "ordered" | "dismissed";
+}
+
 export interface DB {
   staffSeeFinancials: boolean;
   products: Product[];
@@ -123,5 +134,6 @@ export interface DB {
   drivers: Driver[];
   routes: Route[];
   deliveries: Delivery[];
+  requests: WhatsAppRequest[];
 }
 export type Collection = "orders" | "customers" | "markets" | "expenses" | "drivers" | "routes" | "deliveries";

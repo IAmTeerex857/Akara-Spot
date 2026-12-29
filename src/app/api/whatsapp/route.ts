@@ -1,0 +1,63 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { after } from "next/server";
+import { MAX_MESSAGE, readWithAI } from "@/lib/ai";
+import { parseMessage } from "@/lib/parse";
+import { adminClient } from "@/lib/supabase/admin";
+import { incoming, signed } from "@/lib/whatsapp";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+const hash = (s: string) => createHash("sha256").update(s).digest();
+
+/** Meta asks this once, when the address is entered in its settings. */
+export function GET(request: Request) {
+  const q = new URL(request.url).searchParams;
+  const token = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (!token || q.get("hub.mode") !== "subscribe" || !timingSafeEqual(hash(q.get("hub.verify_token") ?? ""), hash(token))) return new Response("Not allowed", { status: 403 });
+  return new Response(q.get("hub.challenge") ?? "", { headers: { "Content-Type": "text/plain" } });
+}
+
+/** Every message sent to our WhatsApp number. Meta tries again later unless it gets a 200, so that is only given once they are stored. */
+export async function POST(request: Request) {
+  const secret = process.env.WHATSAPP_APP_SECRET;
+  if (!secret) return new Response("Not set up", { status: 503 });
+  const raw = Buffer.from(await request.arrayBuffer());
+  if (!signed(raw, request.headers.get("x-hub-signature-256"), secret)) return new Response("Not allowed", { status: 401 });
+  let body: unknown;
+  try { body = JSON.parse(raw.toString("utf8")); } catch { return new Response("Not JSON", { status: 400 }); }
+
+  const db = adminClient();
+  const latest = new Map<string, string>();
+  for (const m of incoming(body, process.env.WHATSAPP_PHONE_NUMBER_ID)) {
+    const { data, error } = await db.rpc("receive_whatsapp", { p_id: m.id, p_sender: m.sender, p_phone: m.phone, p_name: m.name, p_kind: m.kind, p_text: m.text, p_at: m.at });
+    if (error) {
+      // The reason only. Never the customer's message.
+      console.error("whatsapp, storing:", error.code);
+      return new Response("Try again", { status: 500 });
+    }
+    // Nothing comes back for a message that was already here.
+    if (data[0]) latest.set(data[0].id, data[0].last_message);
+  }
+  after(() => Promise.all([...latest].map(([id, last]) => read(id, last))));
+  return new Response("OK");
+}
+
+/** Reads everything the person has sent, once they stop typing. */
+async function read(id: string, last: string) {
+  await new Promise((done) => setTimeout(done, 4000));
+  const db = adminClient();
+  const [{ data: r }, { data: products }] = await Promise.all([
+    db.from("requests").select("messages").eq("id", id).eq("status", "waiting").eq("last_message", last).maybeSingle(),
+    db.from("products").select("id, name").order("sort"),
+  ]);
+  // Something newer has come in, and its own turn will read the lot.
+  if (!r || !products?.length) return;
+  const text = (r.messages as { text: string }[]).map((m) => m.text).filter(Boolean).join("\n").slice(-MAX_MESSAGE);
+  const reading = !text ? { party: "", channel: "direct", items: [], missed: [] } : await readWithAI(text, products).catch((e) => {
+    console.error("whatsapp, reading:", e instanceof Error ? e.message : "unknown error");
+    const { party, channel, items } = parseMessage(text, { customers: [], markets: [] });
+    return { party, channel, items, missed: [], simple: true };
+  });
+  const { error } = await db.from("requests").update({ reading }).eq("id", id).eq("status", "waiting").eq("last_message", last);
+  if (error) console.error("whatsapp, saving the reading:", error.code);
+}

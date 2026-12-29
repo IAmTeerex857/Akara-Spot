@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { ArrowRight, Plus } from "lucide-react";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { WaitingOnWhatsApp } from "./whatsapp/view";
 import { useActions } from "@/components/actions";
 import { ChannelArc, RankBars, SalesBars, StoreMarks } from "@/components/charts";
 import { PaymentBadge, channelColor, itemsText } from "@/components/orders";
@@ -37,6 +38,7 @@ export default function Dashboard() {
         <Button onClick={() => open({ t: "quick" })}><WhatsAppIcon {...icon} />Add from WhatsApp</Button>
         <Button variant="primary" onClick={() => open({ t: "order" })}><Plus {...icon} />New order</Button>
       </PageHeader>
+      <WaitingOnWhatsApp />
 
       <div className="grid gap-4 xl:grid-cols-12">
         {!money && (

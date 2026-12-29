@@ -6,7 +6,7 @@ import type { DB, Me } from "./types.ts";
    Shown only after the server has confirmed who is signed in, and removed at sign-out. */
 
 /** Raise this whenever the shape of DB changes, so an old copy is never read as the new shape. */
-const SHAPE = 1;
+const SHAPE = 2;
 const KEEP_DAYS = 7;
 interface Saved { who: string; shape: number; at: number; db: DB }
 const whoIs = (me: Pick<Me, "id" | "role">) => `${me.id}:${me.role}`;

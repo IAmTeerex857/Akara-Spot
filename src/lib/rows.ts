@@ -1,4 +1,4 @@
-import type { Collection, Customer, DB, Delivery, Driver, Expense, Market, Order, Product, Route } from "./types.ts";
+import type { Collection, Customer, DB, Delivery, Driver, Expense, Market, Order, Product, Route, WhatsAppRequest } from "./types.ts";
 
 /* Database rows to app records. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -14,8 +14,9 @@ const read = {
   drivers: (r: Row): Driver => ({ ...base(r), name: r.name, phone: r.phone }),
   routes: (r: Row): Route => ({ ...base(r), name: r.name, area: r.area, driverId: r.driver_id ?? undefined, stops: r.stops }),
   deliveries: (r: Row): Delivery => ({ ...base(r), date: r.date, driverId: r.driver_id, driverName: r.driver_name, route: r.route, stops: r.stops, storesPlanned: r.stores_planned, storesDelivered: r.stores_delivered, totalUnits: r.total_units, unitsByProduct: r.units_by_product }),
+  requests: (r: Row): WhatsAppRequest => ({ ...base(r), phone: r.phone, name: r.name, messages: r.messages, reading: r.reading ?? undefined, status: r.status }),
 };
-export const fromRow = <C extends Collection>(c: C, r: Row) => read[c](r) as DB[C][number];
+export const fromRow = <C extends Collection | "requests">(c: C, r: Row) => read[c](r) as DB[C][number];
 
 /** The fields a form may write. Totals, authors and dates of entry are filled in by the database. */
 export const toRow = {

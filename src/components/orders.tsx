@@ -6,6 +6,7 @@ import { balanceOf, byName, count, orderTotal, paidOn } from "@/lib/calc";
 import { useMoney } from "@/lib/currency";
 import { formatDate, formatLong, today } from "@/lib/dates";
 import { lira } from "@/lib/money";
+import { messageText } from "@/lib/requests";
 import type { ParsedMessage } from "@/lib/parse";
 import { newId, recordPayment, saveOrder, useData } from "@/lib/store";
 import { CHANNELS, type Channel, type Order, type PaymentStatus } from "@/lib/types";
@@ -21,6 +22,9 @@ export function PaymentBadge({ order }: { order: Order }) {
   return paidOn(order) > 0 ? <Badge tone="accent">Part paid</Badge> : <Badge tone="warn">Pending</Badge>;
 }
 
+/** A message to start an order from. One that came in by itself carries the id of its request, which the order takes over. */
+export type OrderSource = ParsedMessage & { message: string; request?: string };
+
 interface Line {
   productId: string;
   name: string;
@@ -30,8 +34,8 @@ interface Line {
   own: boolean;
 }
 
-export function OrderForm({ order, from, onClose }: { order?: Order; from?: ParsedMessage & { message: string }; onClose: () => void }) {
-  const { products, customers, markets } = useData();
+export function OrderForm({ order, from, onClose }: { order?: Order; from?: OrderSource; onClose: () => void }) {
+  const { products, customers, markets, requests } = useData();
   const { toast } = useActions();
   const { about } = useMoney();
   // Everything typed lives here, so a save from someone else can never wipe it.
@@ -39,8 +43,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
   const [party, setParty] = useState(order ? (order.party === "Walk-in" ? "" : order.party) : (from?.party ?? ""));
   const [partyId, setPartyId] = useState(order?.partyId ?? from?.partyId);
   const [date, setDate] = useState(order?.date ?? today());
-  const [payment, setPayment] = useState<PaymentStatus>(order?.payment ?? (channel === "market" ? "pending" : "paid"));
-  const [ownPayment, setOwnPayment] = useState(Boolean(order));
+  const [payment, setPayment] = useState<PaymentStatus>(order?.payment ?? (channel === "market" || from?.request ? "pending" : "paid"));
+  const [ownPayment, setOwnPayment] = useState(Boolean(order || from?.request));
   const price = (id: string, c: Channel) => { const p = products.find((x) => x.id === id)!; return c === "market" ? p.wholesalePrice : p.retailPrice; };
   const [lines, setLines] = useState<Line[]>(() =>
     products.map((p) => {
@@ -50,9 +54,12 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
   );
   const [touched, setTouched] = useState(Boolean(from));
   const [errors, setErrors] = useState<{ party?: string; items?: string; date?: string }>({});
-  const [id] = useState(() => order?.id ?? newId());
+  const [id] = useState(() => order?.id ?? from?.request ?? newId());
   const { busy, problem, run } = useSave();
   const total = orderTotal(lines);
+  // They may write again, or a colleague may add the order, while this form is open.
+  const request = from?.request ? requests.find((r) => r.id === from.request) : undefined;
+  const message = request ? messageText(request) : from?.message;
   const options = useMemo(() => byName<{ id: string; name: string; note?: string }>(channel === "market" ? markets.map((m) => ({ id: m.id, name: m.name, note: m.location })) : customers.map((c) => ({ id: c.id, name: c.name }))), [channel, markets, customers]);
 
   const change = (c: Channel) => {
@@ -74,7 +81,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
     if (!date) e.date = "Pick a date";
     setErrors(e);
     if (Object.keys(e).length) return;
-    if (!(await run(() => saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment })))) return;
+    if (!(await run(async () => { if (request && request.status !== "waiting") throw new Error("Someone has already dealt with this message"); await saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment }); }))) return;
     toast(order ? "Order updated" : `Order saved, ${lira(total)}`);
     close();
   };
@@ -92,7 +99,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
           {from && (
             <div className="rounded-2xl bg-sunken p-4">
               <p className="font-medium">{from.items.length ? "Check this before you save" : "No products found in that message"}</p>
-              <p className="mt-1 whitespace-pre-wrap break-words text-ink-2">{from.message}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-ink-2">{message}</p>
+              {message !== from.message && <p role="status" className="mt-3 text-warn">They have just sent more. Check it before you save</p>}
               {Boolean(from.missed?.length) && <p className="mt-3 break-words text-warn">Not on this order: {from.missed!.join(", ")}</p>}
               {from.simple && <p className="mt-3 text-warn">AI reading was not available, so this may have missed something</p>}
             </div>

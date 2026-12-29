@@ -113,5 +113,5 @@ export function seed(now: string = today()): DB {
     if (back === 20) spend(date, "Oven door repair", "Other", 28000);
     if (back === 0) spend(date, "Vegetable oil, 25 litres", "Ingredients", 61500);
   }
-  return { staffSeeFinancials: false, products: PRODUCTS.map((p) => ({ ...p })), orders, customers, markets, expenses, drivers, routes, deliveries };
+  return { staffSeeFinancials: false, requests: [], products: PRODUCTS.map((p) => ({ ...p })), orders, customers, markets, expenses, drivers, routes, deliveries };
 }

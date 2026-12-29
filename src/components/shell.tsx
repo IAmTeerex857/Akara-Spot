@@ -3,8 +3,8 @@
 import { Liquid } from "liquid-gooey";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
-import { Banknote, House, LogOut, Menu, Moon, Plus, ReceiptText, Route as RouteIcon, Search, Sun, Truck } from "lucide-react";
+import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+import { Banknote, House, LogOut, Menu, Moon, Plus, ReceiptText, Route as RouteIcon, Search, Sun, Truck, type LucideProps } from "lucide-react";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { signOut } from "@/app/login/actions";
 import { useInstantPages } from "@/lib/instant";
@@ -96,7 +96,7 @@ function SavedCopy() {
   );
 }
 
-function NavLink({ href, label, icon: I, active, count, onClick }: { href: string; label: string; icon: typeof House; active: boolean; count?: number; onClick?: () => void }) {
+function NavLink({ href, label, icon: I, active, count, onClick }: { href: string; label: string; icon: ComponentType<LucideProps>; active: boolean; count?: number; onClick?: () => void }) {
   return (
     <Link href={href} prefetch onClick={onClick} aria-current={active ? "page" : undefined} className={cx("press flex h-11 items-center gap-3 rounded-xl px-3 font-medium lg:h-9", active ? "bg-iron text-on-iron" : "text-ink-2 hover:bg-line hover:text-ink")}>
       <I {...icon} size={18} />
@@ -107,14 +107,15 @@ function NavLink({ href, label, icon: I, active, count, onClick }: { href: strin
 }
 
 function NavGroups({ path, onClick }: { path: string; onClick?: () => void }) {
-  const pending = useData().orders.filter((o) => o.payment === "pending").length;
+  const { orders, requests } = useData();
+  const counts: Record<string, number> = { "/orders": orders.filter((o) => o.payment === "pending").length, "/whatsapp": requests.filter((r) => r.status === "waiting").length };
   const me = useMe();
   return (
     <>
       {navFor(me).map((g) => (
         <div key={g.group} className="grid gap-0.5">
           {g.group && <p className="mb-1 px-3 text-xs text-ink-3">{g.group}</p>}
-          {g.items.map((i) => <NavLink key={i.href} {...i} active={isActive(i.href, path)} count={i.href === "/orders" ? pending : undefined} onClick={onClick} />)}
+          {g.items.map((i) => <NavLink key={i.href} {...i} active={isActive(i.href, path)} count={counts[i.href]} onClick={onClick} />)}
         </div>
       ))}
     </>
