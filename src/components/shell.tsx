@@ -13,6 +13,7 @@ import { DataContext, load, start, useData, useStore } from "@/lib/store";
 import { BUSINESS_TZ, formatDate, today } from "@/lib/dates";
 import { type Me, ROLES } from "@/lib/types";
 import { ActionsProvider, useActions } from "./actions";
+import { CurrencyToggle } from "./currency";
 import { Logo, Mark } from "./logo";
 import { ALL, SETTINGS, isActive, navFor } from "./nav";
 import { Button, Dialog, IconButton, Skeleton, cx, icon } from "./ui";
@@ -66,11 +67,14 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
       <a href="#main" className="fixed left-4 top-4 z-50 -translate-y-20 rounded-xl bg-iron px-4 py-3 text-on-iron focus:translate-y-0">Skip to content</a>
       <Sidebar path={path} />
-      <header className="flex items-center justify-between px-4 pt-4 md:px-8 lg:hidden">
-        <Link href="/" prefetch aria-label="Akara Spot, dashboard"><Logo className="h-12 text-accent-ink" /></Link>
-        {office && <IconButton label="Search" onClick={() => open({ t: "command" })} className="rounded-full border border-line bg-surface md:size-11 md:rounded-full"><Search {...icon} size={18} /></IconButton>}
-      </header>
-      <main id="main" key={path} className="page-in mx-auto w-full min-w-0 max-w-[1440px] px-4 pb-32 pt-5 md:px-8 lg:pb-10 lg:pt-8"><SavedCopy />{children}</main>
+      <div className="min-w-0">
+        <header className={cx("mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-2 gap-y-2 px-4 sm:gap-x-3 pt-4 md:px-8 lg:pt-6", !office && "lg:hidden")}>
+          <Link href="/" prefetch aria-label="Akara Spot, dashboard" className="mr-auto lg:hidden"><Logo className="h-12 text-accent-ink" /></Link>
+          {office && <div className="contents lg:ml-auto lg:flex lg:items-center lg:gap-3"><CurrencyToggle /></div>}
+          {office && <IconButton label="Search" onClick={() => open({ t: "command" })} className="rounded-full border border-line bg-surface md:size-11 md:rounded-full lg:hidden"><Search {...icon} size={18} /></IconButton>}
+        </header>
+        <main id="main" key={path} className={cx("page-in mx-auto w-full min-w-0 max-w-[1440px] px-4 pb-32 pt-5 md:px-8 lg:pb-10", office ? "lg:pt-3" : "lg:pt-8")}><SavedCopy />{children}</main>
+      </div>
       <MobileBar path={path} />
     </div>
   );

@@ -6,6 +6,7 @@ import { addDays, inPeriod, today } from "../src/lib/dates.ts";
 import { PRODUCTS, seed } from "./fixtures/sample.ts";
 import { welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
 import { render } from "../src/lib/email/template.ts";
+import { compact, convert, format, isRates } from "../src/lib/money.ts";
 import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
 
 const db = seed("2026-12-29");
@@ -84,9 +85,18 @@ test("who owes: one line per buyer, part payments count, biggest first", () => {
     o("Amaka", 700, "2026-12-01", { payment: "paid" }),
   ], "2026-12-29");
   assert.deepEqual(list, [{ party: "Mile 12", owed: 10000, orders: 2, days: 16 }, { party: "Bola Stores", owed: 7000, orders: 2, days: 9 }]);
-  assert.equal(render(owedEmail(list, "https://x.test"), "https://x.test").subject, "₦17,000 still owed to Akara Spot");
+  assert.equal(render(owedEmail(list, "https://x.test"), "https://x.test").subject, "₺17,000 still owed to Akara Spot");
 });
 test("names cannot add code or extra lines to an email", () => {
   const m = render(welcome({ name: "<img/src=x>\nBcc: a@b.c", email: "a@b.co", role: "staff", link: "https://x.test/#t" }), "https://x.test");
   assert.ok(!m.html.includes("<img/src=x>") && !m.subject.includes("\n"));
+});
+test("amounts are kept in lira and shown in four currencies", () => {
+  const rates = { date: "2026-12-29", USD: 0.019361, GBP: 0.015145, NGN: 27.136 };
+  const show = (n: number, c: "TRY" | "USD" | "GBP" | "NGN") => format(convert(n, c, rates), c);
+  assert.deepEqual([show(5190, "TRY"), show(5190, "USD"), show(5190, "GBP"), show(5190, "NGN")], ["₺5,190", "$100.48", "£78.60", "₦140,836"]);
+  assert.equal(format(convert(5190, "TRY")), "₺5,190");
+  assert.deepEqual([format(-0.001, "USD"), format(-12.5, "USD"), format(-0.2)], ["$0.00", "-$12.50", "₺0"]);
+  assert.deepEqual([compact(1500), compact(2000), compact(500), compact(999_960), compact(0.5, "USD"), compact(20, "USD")], ["₺1.5k", "₺2k", "₺500", "₺1m", "$0.50", "$20"]);
+  assert.ok(isRates(rates) && !isRates({ ...rates, NGN: 0 }) && !isRates({ ...rates, USD: "1" }) && !isRates(null));
 });

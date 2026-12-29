@@ -1,4 +1,5 @@
-import { type Debt, count, naira, sum } from "../calc.ts";
+import { type Debt, count, sum } from "../calc.ts";
+import { lira } from "../money.ts";
 import { ROLES, type Role } from "../types.ts";
 import { type Email, oneLine } from "./template.ts";
 
@@ -62,16 +63,16 @@ export function whoOwes(debts: Debt[], site: string): Email {
   const oldest = Math.max(...debts.map((d) => d.days));
   const rest = debts.slice(SHOWN);
   return {
-    subject: `${naira(total)} still owed to Akara Spot`,
+    subject: `${lira(total)} still owed to Akara Spot`,
     preview: `${count(debts.length, "buyer")}, ${count(orders, "order")}`,
-    title: `${naira(total)} is still owed.`,
+    title: `${lira(total)} is still owed.`,
     subtitle: `${count(orders, "unpaid order")} from ${count(debts.length, "buyer")}.`,
     lead: "This is everyone with an unpaid order this morning, biggest debt first.",
     button: { label: "See unpaid orders", href: `${site}/orders?status=pending` },
     section: {
-      title: "Who owes", facts: [{ value: naira(total), label: "owed in all" }, { value: age(oldest), label: "oldest unpaid order" }],
-      lines: debts.slice(0, SHOWN).map((d) => ({ name: d.party, note: `${count(d.orders, "order")}, oldest ${d.days <= 0 ? "from today" : `${age(d.days)} ago`}`, value: naira(d.owed) })),
-      after: rest.length ? `And ${count(rest.length, "more buyer")} owing ${naira(sum(rest.map((d) => d.owed)))}.` : undefined,
+      title: "Who owes", facts: [{ value: lira(total), label: "owed in all" }, { value: age(oldest), label: "oldest unpaid order" }],
+      lines: debts.slice(0, SHOWN).map((d) => ({ name: d.party, note: `${count(d.orders, "order")}, oldest ${d.days <= 0 ? "from today" : `${age(d.days)} ago`}`, value: lira(d.owed) })),
+      after: rest.length ? `And ${count(rest.length, "more buyer")} owing ${lira(sum(rest.map((d) => d.owed)))}.` : undefined,
     },
     why: "You get this every Monday morning because you are an owner. Nothing is sent when nobody owes.",
   };

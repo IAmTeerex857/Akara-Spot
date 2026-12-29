@@ -6,7 +6,8 @@ import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { useActions } from "@/components/actions";
 import { PaymentBadge, channelColor, channelLabel, itemsText } from "@/components/orders";
 import { Button, Card, DeleteButton, Dot, EmptyState, IconButton, PageHeader, Pager, SearchInput, Segmented, icon, usePage } from "@/components/ui";
-import { balanceOf, count, naira, newestFirst, sum } from "@/lib/calc";
+import { balanceOf, count, newestFirst, sum } from "@/lib/calc";
+import { useMoney } from "@/lib/currency";
 import { download, ordersCSV } from "@/lib/csv";
 import { formatDate, today } from "@/lib/dates";
 import { useMe } from "@/lib/me";
@@ -15,6 +16,7 @@ import type { Channel, Order } from "@/lib/types";
 
 export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
   const db = useData();
+  const { amount } = useMoney();
   const { open, askDelete } = useActions();
   const money = useMe().role === "owner" || db.staffSeeFinancials;
   const [q, setQ] = useState(q0);
@@ -26,12 +28,12 @@ export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
   }, [db.orders, q, channel, owed]);
   const pg = usePage(list);
   const owing = sum(list.map(balanceOf));
-  const del = (o: Order) => askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${naira(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" });
+  const del = (o: Order) => askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${amount(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" });
   const filter = <T,>(f: (v: T) => void) => (v: T) => { f(v); pg.setPage(0); };
 
   return (
     <>
-      <PageHeader title="Orders" note={`${count(list.length, "order")}${money ? ` worth ${naira(sum(list.map((o) => o.total)))}` : ""}${owing ? `, ${naira(owing)} still owed` : ""}`}>
+      <PageHeader title="Orders" note={`${count(list.length, "order")}${money ? ` worth ${amount(sum(list.map((o) => o.total)))}` : ""}${owing ? `, ${amount(owing)} still owed` : ""}`}>
         <Button onClick={() => download(`akara-orders-${today()}.csv`, ordersCSV(db, list))} disabled={!list.length}><Download {...icon} />Export CSV</Button>
         <Button onClick={() => open({ t: "quick" })} className="max-md:hidden"><WhatsAppIcon {...icon} />Add from WhatsApp</Button>
         <Button variant="primary" onClick={() => open({ t: "order" })}><Plus {...icon} />New order</Button>
@@ -53,7 +55,7 @@ export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
                     <td><span className="flex items-center gap-2 text-ink-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)}</span></td>
                     <td className="pr-4"><button type="button" className="block max-w-full truncate rounded font-medium" onClick={(e) => { e.stopPropagation(); open({ t: "detail", id: o.id }); }}>{o.party}</button></td>
                     <td className="hidden truncate pr-4 text-ink-3 xl:table-cell">{itemsText(o)}</td>
-                    <td className="fig text-right">{naira(o.total)}</td>
+                    <td className="fig text-right">{amount(o.total)}</td>
                     <td className="pl-6"><PaymentBadge order={o} /></td>
                     <td className="pr-4" onClick={(e) => e.stopPropagation()}><span className="flex justify-end"><IconButton label={`Edit order for ${o.party}`} onClick={() => open({ t: "order", order: o })}><Pencil {...icon} /></IconButton><DeleteButton label={`Delete order for ${o.party}`} onClick={() => del(o)} /></span></td>
                   </tr>
@@ -64,7 +66,7 @@ export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
               {pg.rows.map((o) => (
                 <li key={o.id} className="flex items-center pr-1">
                   <button type="button" onClick={() => open({ t: "detail", id: o.id })} className="min-w-0 flex-1 py-3.5 pl-5 text-left">
-                    <span className="flex items-center justify-between gap-3"><span className="truncate font-medium">{o.party}</span><span className="fig shrink-0">{naira(o.total)}</span></span>
+                    <span className="flex items-center justify-between gap-3"><span className="truncate font-medium">{o.party}</span><span className="fig shrink-0">{amount(o.total)}</span></span>
                     <span className="mt-0.5 block truncate text-[13px] text-ink-3">{itemsText(o)}</span>
                     <span className="mt-2 flex items-center justify-between"><span className="flex items-center gap-2 text-[13px] text-ink-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)}, {formatDate(o.date)}</span><PaymentBadge order={o} /></span>
                   </button>

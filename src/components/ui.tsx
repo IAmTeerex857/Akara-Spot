@@ -123,7 +123,7 @@ export function Rolling({ text }: { text: string }) {
             </span>
           </span>
         ) : (
-          <span key={key} aria-hidden className={cx("h-[1.2em] leading-[1.2em]", c === "₦" && "mr-[0.06em]")}>{c}</span>
+          <span key={key} aria-hidden className={cx("h-[1.2em] leading-[1.2em]", /[₺$£₦]/.test(c) && "mr-[0.06em]")}>{c}</span>
         );
       })}
     </span>
@@ -163,11 +163,11 @@ export function SearchInput({ value, onChange, label, className }: { value: stri
     </span>
   );
 }
-/** Whole naira. Digits only, shown with separators. */
+/** Whole lira. Digits only, shown with separators. */
 export function MoneyInput({ value, onChange, className, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: number; onChange: (n: number) => void }) {
   return (
     <span className="relative block min-w-0">
-      <span aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">₦</span>
+      <span aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">₺</span>
       <input inputMode="numeric" value={value ? value.toLocaleString("en-NG") : ""} placeholder="0" onChange={(e) => onChange(Math.min(999_999_999, Number(e.target.value.replace(/\D/g, ""))))} className={cx(FIELD, "fig pl-7", className)} {...p} />
     </span>
   );

@@ -2,6 +2,7 @@
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { lira } from "./money.ts";
 import { openQueue, queued, setQueue, type WaitingRun } from "./queue.ts";
 import { type Row, fromRow, runRow, toProduct, toRow } from "./rows.ts";
 import { readSaved, writeSaved } from "./saved.ts";
@@ -46,7 +47,8 @@ interface ApiError { message: string; code?: string }
 const offline = (e: ApiError) => !navigator.onLine || /failed to fetch|networkerror|load failed|fetch failed|aborted|timed? ?out/i.test(e.message);
 function explain(e: ApiError): string {
   if (offline(e)) return "No connection. Check your signal, then try again";
-  if (e.code === "22023") return e.message;
+  // The database still says naira in two of its messages. Every amount it holds is lira.
+  if (e.code === "22023") return e.message.replace("₦", "₺").replace("naira", "lira");
   if (e.code === "42501") return /^(Only|You)/.test(e.message) ? e.message : "Your login does not allow that";
   if (e.code === "PGRST301" || /jwt/i.test(e.message)) return "Your session ended. Sign in again";
   return "That did not save. Try again";
@@ -239,7 +241,7 @@ export async function recentlyDeleted(): Promise<Deleted[]> {
   const lists = await Promise.all(COLLECTIONS.map(async (c) => {
     const { data, error } = await supabase().from(c).select("*").not("deleted_at", "is", null).order("deleted_at", { ascending: false }).limit(20);
     if (error) return fail(error);
-    return (data as Row[]).map((r) => ({ collection: c, id: r.id, at: Date.parse(r.deleted_at), label: c === "orders" ? `${r.party}, ₦${r.total.toLocaleString("en-NG")}` : c === "expenses" ? `${r.description}, ₦${r.amount.toLocaleString("en-NG")}` : c === "deliveries" ? `${r.driver_name}, ${r.route}` : r.name }));
+    return (data as Row[]).map((r) => ({ collection: c, id: r.id, at: Date.parse(r.deleted_at), label: c === "orders" ? `${r.party}, ${lira(r.total)}` : c === "expenses" ? `${r.description}, ${lira(r.amount)}` : c === "deliveries" ? `${r.driver_name}, ${r.route}` : r.name }));
   }));
   return lists.flat().sort((a, b) => b.at - a.at).slice(0, 30);
 }

@@ -5,11 +5,13 @@ import { useMemo, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { useActions } from "@/components/actions";
 import { Badge, Button, Card, DeleteButton, EmptyState, IconButton, PageHeader, Pager, SearchInput, icon, usePage } from "@/components/ui";
-import { balanceOf, byName, count, naira, sum } from "@/lib/calc";
+import { balanceOf, byName, count, sum } from "@/lib/calc";
+import { useMoney } from "@/lib/currency";
 import { useData } from "@/lib/store";
 
 export function Markets() {
   const { markets, orders } = useData();
+  const { amount } = useMoney();
   const { open, askDelete } = useActions();
   const [q, setQ] = useState("");
   const rows = useMemo(() => byName(markets).filter((m) => `${m.name} ${m.contact} ${m.location}`.toLowerCase().includes(q.trim().toLowerCase())).map((m) => {
@@ -20,7 +22,7 @@ export function Markets() {
   const owing = rows.filter((r) => r.owed > 0);
   return (
     <>
-      <PageHeader title="Markets" note={owing.length ? `${count(owing.length, "market")} owe ${naira(sum(owing.map((r) => r.owed)))}` : count(markets.length, "saved market")}><Button variant="primary" onClick={() => open({ t: "market" })}><Plus {...icon} />Add market</Button></PageHeader>
+      <PageHeader title="Markets" note={owing.length ? `${count(owing.length, "market")} owe ${amount(sum(owing.map((r) => r.owed)))}` : count(markets.length, "saved market")}><Button variant="primary" onClick={() => open({ t: "market" })}><Plus {...icon} />Add market</Button></PageHeader>
       <Card>
         <div className="border-b border-line p-5 md:px-6 md:py-4"><SearchInput label="Search markets" value={q} onChange={(v) => { setQ(v); pg.setPage(0); }} className="sm:w-72" /></div>
         <ul className="divide-y divide-line">
@@ -29,11 +31,11 @@ export function Markets() {
               <div className="min-w-0"><p className="truncate font-medium">{m.name}</p><p className="truncate text-[13px] text-ink-3">{m.location || "No location"}</p></div>
               <div className="hidden min-w-0 md:block"><p className="truncate">{m.contact || "No contact"}</p><p className="fig truncate text-[13px] text-ink-3">{m.phone}</p></div>
               <span className="max-md:col-start-1 max-md:row-start-2"><Badge>{m.terms}</Badge></span>
-              <Link href={`/orders?q=${encodeURIComponent(m.name)}`} className="rounded-lg pr-3 text-right md:pr-0" aria-label={`Orders for ${m.name}, ${owed ? `${naira(owed)} owed` : "nothing owed"}`}>
-                <span className={owed ? "fig block text-accent-ink" : "fig block text-ink-3"}>{owed ? `${naira(owed)} owed` : "Nothing owed"}</span><span className="fig block text-[13px] text-ink-3">{naira(total)} total</span>
+              <Link href={`/orders?q=${encodeURIComponent(m.name)}`} className="rounded-lg pr-3 text-right md:pr-0" aria-label={`Orders for ${m.name}, ${owed ? `${amount(owed)} owed` : "nothing owed"}`}>
+                <span className={owed ? "fig block text-accent-ink" : "fig block text-ink-3"}>{owed ? `${amount(owed)} owed` : "Nothing owed"}</span><span className="fig block text-[13px] text-ink-3">{amount(total)} total</span>
               </Link>
               <span className="flex justify-end max-md:col-start-2 max-md:row-start-2 md:pl-4"><IconButton label={`Edit ${m.name}`} onClick={() => open({ t: "market", rec: m })}><Pencil {...icon} /></IconButton>
-              <DeleteButton label={`Delete ${m.name}`} onClick={() => askDelete({ collection: "markets", id: m.id, title: `Delete ${m.name}?`, note: owed ? `It still owes ${naira(owed)}. Its orders and that balance stay in Orders.` : "Past orders and runs keep this name.", done: "Market deleted" })} /></span>
+              <DeleteButton label={`Delete ${m.name}`} onClick={() => askDelete({ collection: "markets", id: m.id, title: `Delete ${m.name}?`, note: owed ? `It still owes ${amount(owed)}. Its orders and that balance stay in Orders.` : "Past orders and runs keep this name.", done: "Market deleted" })} /></span>
             </li>
           ))}
         </ul>

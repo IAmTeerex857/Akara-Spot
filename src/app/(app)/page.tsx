@@ -8,13 +8,15 @@ import { useActions } from "@/components/actions";
 import { ChannelArc, RankBars, SalesBars, StoreMarks } from "@/components/charts";
 import { PaymentBadge, channelColor, itemsText } from "@/components/orders";
 import { Arcs, Button, Card, CardHead, Dot, EmptyState, PageHeader, Rolling, Stat, icon } from "@/components/ui";
-import { balanceOf, count, figures, naira, newestFirst, performance, revenueByChannel, unitsSold } from "@/lib/calc";
+import { balanceOf, count, figures, newestFirst, performance, revenueByChannel, unitsSold } from "@/lib/calc";
+import { useMoney } from "@/lib/currency";
 import { addDays, formatDate, formatLong, today } from "@/lib/dates";
 import { useMe } from "@/lib/me";
 import { useData } from "@/lib/store";
 
 export default function Dashboard() {
   const db = useData();
+  const { amount } = useMoney();
   const { open } = useActions();
   const money = useMe().role === "owner" || db.staffSeeFinancials;
   const now = today();
@@ -44,15 +46,15 @@ export default function Dashboard() {
           </Card>
         )}
         {money && <Card className="grid grid-cols-2 sm:grid-cols-3 xl:col-span-8">
-          <Stat label="Revenue" value={<Rolling text={naira(f.revenue)} />} note={count(db.orders.length, "order")} className="max-sm:col-span-2 max-sm:border-b max-sm:border-line" />
-          <Stat label="Expenses" value={<Rolling text={naira(f.expenses)} />} note={count(db.expenses.length, "expense")} className="sm:border-l sm:border-line" />
-          <Stat label="Net profit" value={<Rolling text={naira(f.profit)} />} note="Revenue minus expenses" className="border-l border-line" />
+          <Stat label="Revenue" value={<Rolling text={amount(f.revenue)} />} note={count(db.orders.length, "order")} className="max-sm:col-span-2 max-sm:border-b max-sm:border-line" />
+          <Stat label="Expenses" value={<Rolling text={amount(f.expenses)} />} note={count(db.expenses.length, "expense")} className="sm:border-l sm:border-line" />
+          <Stat label="Net profit" value={<Rolling text={amount(f.profit)} />} note="Revenue minus expenses" className="border-l border-line" />
         </Card>}
         <section className="relative overflow-hidden rounded-[20px] bg-rust text-[#fdf3ec] xl:col-span-4">
           <Arcs className="absolute -bottom-px -right-20 w-64 text-[#a63f1f]" />
           <div className="relative p-5 md:px-6">
             <p className="text-[13px] text-[#f3d5c6]">Outstanding credit</p>
-            <p className="fig mt-2 text-2xl leading-8 tracking-[-0.03em] md:text-[32px] md:leading-10"><Rolling text={naira(f.outstanding)} /></p>
+            <p className="fig mt-2 text-2xl leading-8 tracking-[-0.03em] md:text-[32px] md:leading-10"><Rolling text={amount(f.outstanding)} /></p>
             <Link href="/orders?status=pending" className="press -mb-3 -ml-2 flex h-11 w-fit items-center gap-1.5 rounded-lg px-2 text-[13px] text-[#f3d5c6] hover:text-white md:-mb-2 md:h-9">{count(owing.length, "order")} still owed <ArrowRight {...icon} size={14} /></Link>
           </div>
         </section>
@@ -92,7 +94,7 @@ export default function Dashboard() {
                 <button type="button" onClick={() => open({ t: "detail", id: o.id })} className="press flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-sunken">
                   <Dot color={channelColor(o.channel)} />
                   <span className="min-w-0 flex-1"><span className="block truncate font-medium">{o.party}</span><span className="block truncate text-[13px] text-ink-3">{itemsText(o)}</span></span>
-                  <span className="shrink-0 text-right"><span className="fig block">{naira(o.total)}</span><span className="block text-[13px] text-ink-3">{o.payment === "pending" ? <PaymentBadge order={o} /> : formatDate(o.date)}</span></span>
+                  <span className="shrink-0 text-right"><span className="fig block">{amount(o.total)}</span><span className="block text-[13px] text-ink-3">{o.payment === "pending" ? <PaymentBadge order={o} /> : formatDate(o.date)}</span></span>
                 </button>
               </li>
             ))}

@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { type ComponentType, useMemo, useState } from "react";
 import { Banknote, type LucideProps, Plus, ReceiptText, Search, Store, Truck, Users } from "lucide-react";
 import { WhatsAppIcon } from "./whatsapp-icon";
-import { balanceOf, byName, naira, newestFirst, sum } from "@/lib/calc";
+import { balanceOf, byName, newestFirst, sum } from "@/lib/calc";
+import { useMoney } from "@/lib/currency";
 import { formatDate } from "@/lib/dates";
 import { useData } from "@/lib/store";
 import { useActions } from "./actions";
@@ -16,6 +17,7 @@ interface Hit { key: string; label: string; note?: string; group: string; icon: 
 
 export function CommandMenu({ onClose }: { onClose: () => void }) {
   const db = useData();
+  const { amount } = useMoney();
   const router = useRouter();
   const { open } = useActions();
   const [q, setQ] = useState("");
@@ -37,10 +39,10 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
       ...pages.filter((p) => has(p.label)),
       ...byName(db.markets).filter((m) => has(m.name, m.contact, m.location)).slice(0, 4).map<Hit>((m) => {
         const owed = sum(db.orders.filter((o) => o.channel === "market" && (o.partyId === m.id || o.party === m.name)).map(balanceOf));
-        return { key: m.id, group: "Markets", label: m.name, note: owed ? `${naira(owed)} owed` : m.location, icon: Store, run: go(`/orders?q=${encodeURIComponent(m.name)}`) };
+        return { key: m.id, group: "Markets", label: m.name, note: owed ? `${amount(owed)} owed` : m.location, icon: Store, run: go(`/orders?q=${encodeURIComponent(m.name)}`) };
       }),
       ...byName(db.customers).filter((c) => has(c.name)).slice(0, 4).map<Hit>((c) => ({ key: c.id, group: "Customers", label: c.name, icon: Users, run: () => open({ t: "customer", rec: c }) })),
-      ...newestFirst(db.orders).filter((o) => has(o.party, itemsText(o))).slice(0, 5).map<Hit>((o) => ({ key: o.id, group: "Orders", label: `${o.party}, ${naira(o.total)}`, note: formatDate(o.date), icon: ReceiptText, run: () => open({ t: "detail", id: o.id }) })),
+      ...newestFirst(db.orders).filter((o) => has(o.party, itemsText(o))).slice(0, 5).map<Hit>((o) => ({ key: o.id, group: "Orders", label: `${o.party}, ${amount(o.total)}`, note: formatDate(o.date), icon: ReceiptText, run: () => open({ t: "detail", id: o.id }) })),
     ];
   }, [q, db, open, router]);
   const run = (h: Hit | undefined, close: () => void) => { if (h) { close(); h.run(); } };

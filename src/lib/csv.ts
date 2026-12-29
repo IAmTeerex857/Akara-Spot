@@ -12,7 +12,7 @@ export const toCSV = (rows: Cell[][]) => rows.map((r) => r.map(cell).join(",")).
 
 export function ordersCSV(db: DB, orders = db.orders) {
   return toCSV([
-    ["Date", "Channel", "Customer or market", ...db.products.map((p) => p.name), "Total (NGN)", "Paid (NGN)", "Balance (NGN)", "Payment"],
+    ["Date", "Channel", "Customer or market", ...db.products.map((p) => p.name), "Total (TL)", "Paid (TL)", "Balance (TL)", "Payment"],
     ...newestFirst(orders).map((o) => [
       o.date, o.channel, o.party,
       ...db.products.map((p) => o.items.filter((i) => i.productId === p.id).reduce((n, i) => n + i.qty, 0)),
@@ -21,7 +21,7 @@ export function ordersCSV(db: DB, orders = db.orders) {
   ]);
 }
 export function expensesCSV(db: DB) {
-  return toCSV([["Date", "Description", "Category", "Amount (NGN)"], ...newestFirst(db.expenses).map((e) => [e.date, e.desc, e.category, e.amount])]);
+  return toCSV([["Date", "Description", "Category", "Amount (TL)"], ...newestFirst(db.expenses).map((e) => [e.date, e.desc, e.category, e.amount])]);
 }
 export function deliveriesCSV(db: DB) {
   return toCSV([

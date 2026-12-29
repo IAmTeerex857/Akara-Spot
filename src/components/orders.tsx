@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
-import { balanceOf, byName, count, naira, orderTotal, paidOn } from "@/lib/calc";
+import { balanceOf, byName, count, orderTotal, paidOn } from "@/lib/calc";
+import { useMoney } from "@/lib/currency";
 import { formatDate, formatLong, today } from "@/lib/dates";
+import { lira } from "@/lib/money";
 import type { ParsedMessage } from "@/lib/parse";
 import { newId, recordPayment, saveOrder, useData } from "@/lib/store";
 import { CHANNELS, type Channel, type Order, type PaymentStatus } from "@/lib/types";
@@ -31,6 +33,7 @@ interface Line {
 export function OrderForm({ order, from, onClose }: { order?: Order; from?: ParsedMessage & { message: string }; onClose: () => void }) {
   const { products, customers, markets } = useData();
   const { toast } = useActions();
+  const { about } = useMoney();
   // Everything typed lives here, so a save from someone else can never wipe it.
   const [channel, setChannel] = useState<Channel>(order?.channel ?? from?.channel ?? "walk-in");
   const [party, setParty] = useState(order ? (order.party === "Walk-in" ? "" : order.party) : (from?.party ?? ""));
@@ -72,7 +75,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
     setErrors(e);
     if (Object.keys(e).length) return;
     if (!(await run(() => saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment })))) return;
-    toast(order ? "Order updated" : `Order saved, ${naira(total)}`);
+    toast(order ? "Order updated" : `Order saved, ${lira(total)}`);
     close();
   };
 
@@ -80,7 +83,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
     <Dialog title={order ? "Edit order" : "New order"} onClose={onClose} dirty={touched} className="md:!w-[560px]"
       footer={(close) => (
         <><Problem className="mb-3">{problem}</Problem><div className="flex items-center justify-between gap-4">
-          <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-2xl leading-8 tracking-[-0.02em]"><Rolling text={naira(total)} /></p></div>
+          <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-2xl leading-8 tracking-[-0.02em]"><Rolling text={lira(total)} /></p>{about(total) && <p className="fig text-[13px] text-ink-3">{about(total)}</p>}</div>
           <Button variant="primary" size="lg" disabled={busy} onClick={() => save(close)}>{busy ? "Saving" : order ? "Save changes" : "Save order"}</Button>
         </div></>
       )}>
@@ -106,7 +109,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
             <ul className="divide-y divide-line rounded-2xl border border-line">
               {lines.map((l, i) => (
                 <li key={l.productId} className="grid grid-cols-[1fr_132px] items-center gap-x-3 gap-y-2 p-3 sm:grid-cols-[1fr_112px_132px]">
-                  <div className="min-w-0"><p className="font-medium">{l.name}</p><p className="fig text-[13px] text-ink-3">{l.qty ? naira(l.qty * l.unitPrice) : `${naira(l.unitPrice)} ${channel === "market" ? "wholesale" : "retail"}`}</p></div>
+                  <div className="min-w-0"><p className="font-medium">{l.name}</p><p className="fig text-[13px] text-ink-3">{l.qty ? lira(l.qty * l.unitPrice) : `${lira(l.unitPrice)} ${channel === "market" ? "wholesale" : "retail"}`}</p></div>
                   {/* On a phone the price only takes up room once the product is on the order. */}
                   <div className={cx("max-sm:order-1 max-sm:col-span-2 max-sm:grid-cols-[1fr_132px] max-sm:items-center max-sm:gap-3", l.qty ? "max-sm:grid" : "max-sm:hidden")}>
                     <span className="text-[13px] text-ink-3 sm:hidden">Price each</span>
@@ -131,6 +134,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
 export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const o = useData().orders.find((x) => x.id === id);
   const { open, askDelete, toast } = useActions();
+  const { amount: show, about } = useMoney();
   const owed = o ? balanceOf(o) : 0;
   const [typed, setTyped] = useState<number | null>(null);
   const [error, setError] = useState<string>();
@@ -140,11 +144,11 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
   const amount = typed ?? owed;
   const record = async () => {
     if (amount < 1) return setError("Enter an amount above zero");
-    if (amount > owed) return setError(`Only ${naira(owed)} is still owed`);
+    if (amount > owed) return setError(`Only ${lira(owed)} is still owed`);
     // The same id is kept until it lands, so pressing again after a dropped reply cannot pay twice.
     if (!(await run(() => recordPayment(o.id, payId, amount)))) return;
     setPayId(newId());
-    toast(amount === owed ? "Order paid in full" : `${naira(amount)} recorded, ${naira(owed - amount)} still owed`);
+    toast(amount === owed ? "Order paid in full" : `${lira(amount)} recorded, ${lira(owed - amount)} still owed`);
     setTyped(null);
     setError(undefined);
   };
@@ -152,33 +156,33 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
     <Dialog title={o.party} note={<span className="flex items-center gap-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)} order, {formatLong(o.date)}</span>} onClose={onClose}
       footer={(close) => (
         <div className="flex items-center justify-between gap-2">
-          <DeleteButton label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${naira(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" }); }} />
+          <DeleteButton label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${show(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" }); }} />
           <Button className="ml-auto" onClick={() => open({ t: "order", order: o })}><Pencil {...icon} />Edit order</Button>
         </div>
       )}>
       {() => (
         <div className="grid gap-6">
           <div className="flex items-end justify-between gap-3">
-            <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-[40px] leading-[48px] tracking-[-0.03em]">{naira(o.total)}</p></div>
+            <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-[40px] leading-[48px] tracking-[-0.03em]">{show(o.total)}</p></div>
             <PaymentBadge order={o} />
           </div>
           <table className="w-full">
             <thead className="text-left text-[13px] text-ink-3"><tr><th className="pb-2 font-normal">Product</th><th className="pb-2 text-right font-normal">Qty</th><th className="pb-2 text-right font-normal">Price</th><th className="pb-2 text-right font-normal">Amount</th></tr></thead>
             <tbody className="fig divide-y divide-line border-y border-line">
-              {o.items.map((i) => <tr key={i.productId}><td className="py-3 font-sans">{i.name}</td><td className="text-right">{i.qty}</td><td className="text-right text-ink-3">{naira(i.unitPrice)}</td><td className="text-right">{naira(i.qty * i.unitPrice)}</td></tr>)}
+              {o.items.map((i) => <tr key={i.productId}><td className="py-3 font-sans">{i.name}</td><td className="text-right">{i.qty}</td><td className="text-right text-ink-3">{show(i.unitPrice)}</td><td className="text-right">{show(i.qty * i.unitPrice)}</td></tr>)}
             </tbody>
           </table>
           {o.payment === "pending" && (
             <div className="rounded-2xl bg-sunken p-4">
-              <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">Record a payment</p><p className="fig text-ink-2">{naira(owed)} owed</p></div>
-              <Field label="Amount received" error={error ?? problem}>{(p) => <MoneyInput {...p} value={amount} onChange={(n) => { setTyped(n); setError(undefined); }} />}</Field>
+              <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">Record a payment</p><p className="fig text-ink-2">{lira(owed)} owed</p></div>
+              <Field label="Amount received" hint={about(amount)} error={error ?? problem}>{(p) => <MoneyInput {...p} value={amount} onChange={(n) => { setTyped(n); setError(undefined); }} />}</Field>
               <Button variant="primary" className="mt-3 w-full" disabled={busy} onClick={record}>{busy ? "Saving" : amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
             </div>
           )}
           {o.payments.length > 0 && (
             <div>
               <h3 className="mb-1 text-sm">Payments</h3>
-              <ul className="divide-y divide-line">{o.payments.map((p) => <li key={p.id} className="flex justify-between py-2.5"><span className="text-ink-2">{formatDate(p.date)}</span><span className="fig">{naira(p.amount)}</span></li>)}</ul>
+              <ul className="divide-y divide-line">{o.payments.map((p) => <li key={p.id} className="flex justify-between py-2.5"><span className="text-ink-2">{formatDate(p.date)}</span><span className="fig">{show(p.amount)}</span></li>)}</ul>
             </div>
           )}
           <p className="text-[13px] text-ink-3">{count(o.items.reduce((n, i) => n + i.qty, 0), "unit")} in this order</p>

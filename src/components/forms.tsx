@@ -3,6 +3,7 @@
 import { type ReactNode, useState } from "react";
 import { Check } from "lucide-react";
 import { byName } from "@/lib/calc";
+import { useMoney } from "@/lib/currency";
 import { today } from "@/lib/dates";
 import { newId, save as store, useData } from "@/lib/store";
 import { type Customer, type Driver, EXPENSE_CATEGORIES, type Expense, type ExpenseCategory, type Market, type Route, TERMS, type Terms } from "@/lib/types";
@@ -90,6 +91,7 @@ export function MarketForm({ rec, onClose }: { rec?: Market; onClose: () => void
 
 export function ExpenseForm({ rec, onClose }: { rec?: Expense; onClose: () => void }) {
   const { toast } = useActions();
+  const { about } = useMoney();
   const { v, set, dirty, errors, check } = useDraft({ desc: rec?.desc ?? "", category: rec?.category ?? ("Ingredients" as ExpenseCategory), amount: rec?.amount ?? 0, date: rec?.date ?? today() });
   const base = useBase(rec);
   const save = async () => {
@@ -101,7 +103,7 @@ export function ExpenseForm({ rec, onClose }: { rec?: Expense; onClose: () => vo
   return (
     <Frame title={rec ? "Edit expense" : "Add expense"} dirty={dirty} onClose={onClose} onSave={save}>
       <Field label="Description" error={errors.desc}>{(p) => <Input {...p} autoFocus placeholder="Flour, 3 bags" value={v.desc} onChange={(e) => set({ desc: e.target.value })} />}</Field>
-      <Field label="Amount" error={errors.amount}>{(p) => <MoneyInput {...p} value={v.amount} onChange={(amount) => set({ amount })} />}</Field>
+      <Field label="Amount" hint={about(v.amount)} error={errors.amount}>{(p) => <MoneyInput {...p} value={v.amount} onChange={(amount) => set({ amount })} />}</Field>
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="Category">{(p) => <Select {...p} value={v.category} onChange={(e) => set({ category: e.target.value as ExpenseCategory })}>{EXPENSE_CATEGORIES.map((t) => <option key={t}>{t}</option>)}</Select>}</Field>
         <Field label="Date" error={errors.date}>{(p) => <Input {...p} type="date" max={today()} value={v.date} onChange={(e) => set({ date: e.target.value })} />}</Field>

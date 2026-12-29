@@ -3,9 +3,6 @@ import { inPeriod } from "./dates.ts";
 
 export const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
 
-export const naira = (n: number) => `${n < 0 ? "-" : ""}₦${Math.abs(Math.round(n)).toLocaleString("en-NG")}`;
-export const nairaCompact = (n: number) =>
-  Math.abs(n) >= 1_000_000 ? `₦${(n / 1_000_000).toFixed(1)}m` : Math.abs(n) >= 1000 ? `₦${Math.round(n / 1000)}k` : `₦${n}`;
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-NG")} ${n === 1 ? one : many}`;
 
 /* Orders */
