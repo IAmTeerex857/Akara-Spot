@@ -25,8 +25,8 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
     if (reading) return;
     if (!text.trim()) return setError("Paste a message first");
     setReading(true);
-    // Stands in for the AI call that arrives with the backend.
-    timer.current = setTimeout(() => open({ t: "order", from: { ...parseMessage(text, { customers, markets }), message: text.trim() } }), 1100);
+    // Read on this device. The short wait shows that something happened before the form opens.
+    timer.current = setTimeout(() => open({ t: "order", from: { ...parseMessage(text, { customers, markets }), message: text.trim() } }), 700);
   };
   return (
     <Dialog title="Add from WhatsApp" note="Paste the customer's message. You check the order before it is saved" onClose={onClose} dirty={Boolean(text) && !reading}>

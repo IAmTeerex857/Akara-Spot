@@ -1,4 +1,4 @@
-import type { Channel, DB, Delivery, DeliveryStop, Order, OrderItem, Payment, PaymentStatus, Period } from "./types.ts";
+import type { Channel, DB, Delivery, DeliveryStop, Order, OrderItem, Period } from "./types.ts";
 import { inPeriod } from "./dates.ts";
 
 export const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
@@ -14,20 +14,6 @@ export const paidOn = (o: Pick<Order, "payments">) => sum(o.payments.map((p) => 
 /** What is still owed. A part payment lowers it; a paid order owes nothing. */
 export const balanceOf = (o: Pick<Order, "payment" | "total" | "payments">) =>
   o.payment === "paid" ? 0 : Math.max(0, o.total - paidOn(o));
-
-/**
- * Keeps an order's payments consistent with its total and status when it is saved.
- * Paid means the payments add up to the total. Pending keeps earlier part payments.
- */
-export function settle(total: number, status: PaymentStatus, prior: Payment[], date: string, id: () => string): { payment: PaymentStatus; payments: Payment[] } {
-  const paid = sum(prior.map((p) => p.amount));
-  if (status === "paid") {
-    if (paid === total) return { payment: "paid", payments: prior };
-    if (paid < total) return { payment: "paid", payments: [...prior, { id: id(), amount: total - paid, date }] };
-    return { payment: "paid", payments: [{ id: id(), amount: total, date }] };
-  }
-  return { payment: "pending", payments: paid < total ? prior : [] };
-}
 
 /* Dashboard figures */
 export function figures(db: Pick<DB, "orders" | "expenses">) {

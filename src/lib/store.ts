@@ -1,89 +1,237 @@
 "use client";
 
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createContext, useContext, useSyncExternalStore } from "react";
-import type { Collection, DB, Product } from "./types.ts";
-import { DB_VERSION, seed } from "./seed.ts";
+import { openQueue, queued, setQueue, type WaitingRun } from "./queue.ts";
+import { type Row, fromRow, runRow, toProduct, toRow } from "./rows.ts";
+import { supabase } from "./supabase/client.ts";
+import type { Collection, DB, Order, Product } from "./types.ts";
 
-/**
- * Phase 1 store: sample data in this browser. Phase 2 swaps the inside of this file for Supabase;
- * the screens only use useData(), upsert(), remove() and setProducts().
- */
-const KEY = "akara-spot-v1";
-let db: DB | null = null;
+/* The records on screen, kept in step with the database. Forms hold their own state, so an update here never clears one. */
+
+const COLLECTIONS: Collection[] = ["orders", "customers", "markets", "expenses", "drivers", "routes", "deliveries"];
+interface State {
+  db: DB | null;
+  failed: boolean;
+}
+let state: State = { db: null, failed: false };
+const EMPTY: State = { db: null, failed: false };
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+const set = (next: Partial<State>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
+export const useStore = () => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state, () => EMPTY);
 
-function read(): DB | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    const v = raw ? (JSON.parse(raw) as DB) : null;
-    return v?.version === DB_VERSION ? v : null;
-  } catch {
-    return null;
-  }
-}
-function write(next: DB) {
-  db = next;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    /* Private browsing or a full disk: keep working in memory. */
-  }
-  emit();
-}
-function snapshot(): DB {
-  if (!db) {
-    db = read();
-    if (!db) {
-      db = seed();
-      try {
-        localStorage.setItem(KEY, JSON.stringify(db));
-      } catch {}
-    }
-  }
-  return db;
-}
-function subscribe(l: () => void) {
-  listeners.add(l);
-  // Another tab saved something: lists update here, and open forms keep their own state.
-  const onStorage = (e: StorageEvent) => {
-    if (e.key !== KEY) return;
-    db = read() ?? db;
-    emit();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-/** Null on the server and during hydration, then the data. */
-export const useDB = () => useSyncExternalStore<DB | null>(subscribe, snapshot, () => null);
 export const DataContext = createContext<DB | null>(null);
 export function useData(): DB {
   const v = useContext(DataContext);
   if (!v) throw new Error("useData() must be used inside the app shell");
   return v;
 }
-
 export const newId = () => crypto.randomUUID();
 
-export function upsert<C extends Collection>(c: C, rec: DB[C][number]) {
-  const cur = snapshot();
-  const list = cur[c] as { id: string }[];
-  const next = list.some((r) => r.id === rec.id) ? list.map((r) => (r.id === rec.id ? rec : r)) : [...list, rec];
-  write({ ...cur, [c]: next });
+/* Errors, in words a person can act on */
+interface ApiError { message: string; code?: string }
+const offline = (e: ApiError) => !navigator.onLine || /failed to fetch|networkerror|load failed|fetch failed|aborted|timed? ?out/i.test(e.message);
+function explain(e: ApiError): string {
+  if (offline(e)) return "No connection. Check your signal, then try again";
+  if (e.code === "22023") return e.message;
+  if (e.code === "42501") return /^(Only|You)/.test(e.message) ? e.message : "Your login does not allow that";
+  if (e.code === "PGRST301" || /jwt/i.test(e.message)) return "Your session ended. Sign in again";
+  return "That did not save. Try again";
 }
-/** Removes a record and returns a function that puts it back. */
-export function remove(c: Collection, id: string): () => void {
-  const cur = snapshot();
-  const list = cur[c] as { id: string }[];
-  const rec = list.find((r) => r.id === id);
-  write({ ...cur, [c]: list.filter((r) => r.id !== id) });
+const fail = (e: ApiError): never => { throw new Error(explain(e)); };
+
+/* Loading */
+const PAGE = 1000;
+async function all(table: Collection): Promise<Row[]> {
+  const page = (n: number, count?: "exact") => supabase().from(table).select("*", { count }).is("deleted_at", null).order("id").range(n * PAGE, (n + 1) * PAGE - 1);
+  const first = await page(0, "exact");
+  if (first.error) throw first.error;
+  const rest = await Promise.all(Array.from({ length: Math.max(0, Math.ceil((first.count ?? 0) / PAGE) - 1) }, (_, i) => page(i + 1)));
+  return [first, ...rest].flatMap((r) => { if (r.error) throw r.error; return r.data as Row[]; });
+}
+
+interface Change { table: string; row: Row }
+let held: Change[] | null = null;
+let loading: Promise<void> | null = null;
+let loadedAt = 0;
+
+export function load(): Promise<void> {
+  return (loading ??= (async () => {
+    held = [];
+    try {
+      const [products, settings, ...lists] = await Promise.all([
+        supabase().from("products").select("*").order("sort"),
+        supabase().from("settings").select("*").single(),
+        ...COLLECTIONS.map(all),
+      ]);
+      if (products.error) throw products.error;
+      if (settings.error) throw settings.error;
+      const next = { products: products.data.map(toProduct), staffSeeFinancials: settings.data.staff_see_financials } as DB;
+      COLLECTIONS.forEach((c, i) => { (next[c] as unknown[]) = lists[i].map((r) => fromRow(c, r)); });
+      loadedAt = Date.now();
+      set({ db: next, failed: false });
+    } catch {
+      // Keep showing what is already here. Only a first load that fails needs a message.
+      set({ failed: !state.db });
+    } finally {
+      const missed = held ?? [];
+      held = null;
+      loading = null;
+      missed.forEach(apply);
+    }
+  })());
+}
+
+/** Puts one database row on screen, unless something newer is already there. */
+function apply({ table, row }: Change) {
+  // A load in progress may have read the table before this change, so show it now and again once the load lands.
+  if (held) held.push({ table, row });
+  const db = state.db;
+  if (!db || !row) return;
+  if (table === "settings") {
+    // Staff may gain or lose expenses with this switch, so read everything again.
+    const changed = db.staffSeeFinancials !== row.staff_see_financials;
+    set({ db: { ...db, staffSeeFinancials: row.staff_see_financials } });
+    if (changed) void load();
+    return;
+  }
+  if (table === "products") return set({ db: { ...db, products: db.products.map((p) => (p.id === row.id ? toProduct(row) : p)) } });
+  const c = table as Collection;
+  if (!COLLECTIONS.includes(c)) return;
+  const rec = fromRow(c, row);
+  const list = db[c] as { id: string; updatedAt?: number }[];
+  const was = list.find((r) => r.id === rec.id);
+  if (was?.updatedAt && rec.updatedAt && was.updatedAt > rec.updatedAt) return;
+  const next = row.deleted_at ? list.filter((r) => r.id !== rec.id) : was ? list.map((r) => (r.id === rec.id ? rec : r)) : [...list, rec];
+  set({ db: { ...db, [c]: next } });
+}
+
+/** Loads, listens for other people's changes, and catches up after a lost connection. Returns a stop function. */
+export function start(userId: string): () => void {
+  openQueue(userId);
+  let channel: RealtimeChannel | undefined;
+  let stopped = false;
+  void load().then(() => syncRuns());
+  void (async () => {
+    await supabase().realtime.setAuth();
+    if (stopped) return;
+    channel = supabase().channel("records")
+      .on("postgres_changes", { event: "*", schema: "public" }, (m) => apply({ table: m.table, row: m.new as Row }))
+      // Sent once the database is really listening, also after a reconnect. Anything saved before that moment is read here.
+      .on("system", {}, (m: { status?: string }) => { if (m.status === "ok") void load(); })
+      .subscribe();
+  })();
+  const back = () => { void load().then(() => syncRuns()); };
+  const seen = () => { if (document.visibilityState === "visible" && Date.now() - loadedAt > 30_000) back(); };
+  const timer = setInterval(() => { if (queued().some((r) => !r.problem)) void syncRuns(); }, 20_000);
+  window.addEventListener("online", back);
+  document.addEventListener("visibilitychange", seen);
   return () => {
-    if (rec) upsert(c, rec as never);
+    stopped = true;
+    clearInterval(timer);
+    window.removeEventListener("online", back);
+    document.removeEventListener("visibilitychange", seen);
+    if (channel) void supabase().removeChannel(channel);
+    state = EMPTY;
   };
 }
-export const setProducts = (products: Product[]) => write({ ...snapshot(), products });
-export const resetData = () => write(seed());
+
+/* Saving. Each returns once the database has it, or throws an Error whose message can be shown. */
+type Editable = keyof typeof toRow;
+export async function save<C extends Editable>(c: C, rec: DB[C][number], isNew: boolean) {
+  const row = (toRow[c] as (v: unknown) => Row)(rec);
+  let r = isNew ? await supabase().from(c).insert({ id: rec.id, ...row }).select().single() : await supabase().from(c).update(row).eq("id", rec.id).select().single();
+  // A retry after a dropped reply: the first try did land.
+  if (r.error?.code === "23505") r = await supabase().from(c).select().eq("id", rec.id).single();
+  if (r.error) return fail(r.error);
+  apply({ table: c, row: r.data });
+}
+export async function saveOrder(o: Pick<Order, "id" | "channel" | "partyId" | "party" | "date" | "items" | "payment">) {
+  const { data, error } = await supabase().rpc("save_order", {
+    p_id: o.id, p_channel: o.channel, p_party_id: o.partyId ?? null, p_party: o.party, p_date: o.date, p_payment: o.payment,
+    p_items: o.items.map(({ productId, qty, unitPrice }) => ({ productId, qty, unitPrice })),
+  });
+  if (error) return fail(error);
+  apply({ table: "orders", row: data });
+}
+export async function recordPayment(orderId: string, paymentId: string, amount: number) {
+  const { data, error } = await supabase().rpc("record_payment", { p_order: orderId, p_payment: paymentId, p_amount: amount });
+  if (error) return fail(error);
+  apply({ table: "orders", row: data });
+}
+export async function setDeleted(c: Collection, id: string, deleted: boolean) {
+  const { data, error } = await supabase().from(c).update({ deleted_at: deleted ? new Date().toISOString() : null }).eq("id", id).select().single();
+  if (error) return fail(error);
+  apply({ table: c, row: data });
+}
+export async function savePrices(products: Product[]) {
+  const done = await Promise.all(products.map((p) => supabase().from("products").update({ retail_price: p.retailPrice, wholesale_price: p.wholesalePrice }).eq("id", p.id).select().single()));
+  done.forEach((r) => r.data && apply({ table: "products", row: r.data }));
+  const bad = done.find((r) => r.error)?.error;
+  if (bad) fail(bad);
+}
+export async function setStaffMoney(on: boolean) {
+  const { data, error } = await supabase().from("settings").update({ staff_see_financials: on }).eq("id", true).select().single();
+  if (error) return fail(error);
+  apply({ table: "settings", row: data });
+}
+
+/* Runs, which must survive a market with no signal */
+async function sendRun(run: WaitingRun): Promise<ApiError | null> {
+  // The id is made on the phone, so sending the same run twice stores it once.
+  const sent = await supabase().from("deliveries").upsert(runRow(run), { onConflict: "id", ignoreDuplicates: true });
+  if (sent.error) return sent.error;
+  const { data } = await supabase().from("deliveries").select().eq("id", run.id).maybeSingle();
+  if (data) apply({ table: "deliveries", row: data });
+  return null;
+}
+export async function logRun(run: WaitingRun): Promise<"saved" | "waiting"> {
+  const error = navigator.onLine ? await sendRun(run) : { message: "Failed to fetch" };
+  if (!error) return "saved";
+  if (!offline(error)) return fail(error);
+  try {
+    setQueue([...queued(), run]);
+  } catch {
+    throw new Error("No signal, and this phone could not keep the run. Stay on this page and try again");
+  }
+  return "waiting";
+}
+let syncing = false;
+export async function syncRuns() {
+  if (syncing || !queued().length || !navigator.onLine) return;
+  syncing = true;
+  try {
+    for (const run of queued()) {
+      const error = await sendRun(run);
+      if (error && offline(error)) break;
+      setQueue(error ? queued().map((r) => (r.id === run.id ? { ...r, problem: explain(error) } : r)) : queued().filter((r) => r.id !== run.id));
+    }
+  } finally {
+    syncing = false;
+  }
+}
+export const dropRun = (id: string) => setQueue(queued().filter((r) => r.id !== id));
+
+/* Owner tools */
+export interface Deleted { collection: Collection; id: string; label: string; at: number }
+export async function recentlyDeleted(): Promise<Deleted[]> {
+  const lists = await Promise.all(COLLECTIONS.map(async (c) => {
+    const { data, error } = await supabase().from(c).select("*").not("deleted_at", "is", null).order("deleted_at", { ascending: false }).limit(20);
+    if (error) return fail(error);
+    return (data as Row[]).map((r) => ({ collection: c, id: r.id, at: Date.parse(r.deleted_at), label: c === "orders" ? `${r.party}, ₦${r.total.toLocaleString("en-NG")}` : c === "expenses" ? `${r.description}, ₦${r.amount.toLocaleString("en-NG")}` : c === "deliveries" ? `${r.driver_name}, ${r.route}` : r.name }));
+  }));
+  return lists.flat().sort((a, b) => b.at - a.at).slice(0, 30);
+}
+export async function fullBackup(): Promise<string> {
+  const out: Record<string, Row[]> = {};
+  for (const t of ["products", "settings", ...COLLECTIONS]) {
+    out[t] = [];
+    for (let n = 0; ; n++) {
+      const { data, error } = await supabase().from(t).select("*").order("id").range(n * PAGE, (n + 1) * PAGE - 1);
+      if (error) return fail(error);
+      out[t].push(...(data as Row[]));
+      if (data.length < PAGE) break;
+    }
+  }
+  return JSON.stringify({ business: "Akara Spot", takenAt: new Date().toISOString(), ...out }, null, 1);
+}

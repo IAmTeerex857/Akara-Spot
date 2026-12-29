@@ -5,9 +5,9 @@ import dynamic from "next/dynamic";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { Collection, Customer, Driver, Expense, Market, Order, Route } from "@/lib/types";
-import { remove } from "@/lib/store";
+import { setDeleted } from "@/lib/store";
 import type { ParsedMessage } from "@/lib/parse";
-import { Button, Dialog, icon } from "./ui";
+import { Button, Dialog, Problem, icon, useSave } from "./ui";
 import { OrderDetail, OrderForm } from "./orders";
 import { CustomerForm, DriverForm, ExpenseForm, MarketForm, RouteForm } from "./forms";
 import { CommandMenu } from "./command";
@@ -77,16 +77,7 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
           {m.t === "route" && <RouteForm rec={m.rec} onClose={close} />}
         </div>
       )}
-      {ask && (
-        <Dialog kind="card" title={ask.title} onClose={() => setAsk(null)} footer={(shut) => (
-          <div className="flex justify-end gap-2">
-            <Button autoFocus onClick={shut}>Keep</Button>
-            <Button variant="danger" onClick={() => { const undo = remove(ask.collection, ask.id); toast(ask.done, undo); shut(); }}>Delete</Button>
-          </div>
-        )}>
-          {() => <p className="text-ink-2">{ask.note}</p>}
-        </Dialog>
-      )}
+      {ask && <ConfirmDelete ask={ask} toast={toast} onClose={() => setAsk(null)} />}
       <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(96px+env(safe-area-inset-bottom))] z-50 flex justify-center lg:bottom-6">
         <AnimatePresence mode="popLayout">
           {note && (
@@ -100,5 +91,20 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
         </AnimatePresence>
       </div>
     </Ctx.Provider>
+  );
+}
+
+function ConfirmDelete({ ask, toast, onClose }: { ask: Ask; toast: Actions["toast"]; onClose: () => void }) {
+  const { busy, problem, run } = useSave();
+  const undo = () => void setDeleted(ask.collection, ask.id, false).then(() => toast("Restored"), (e: Error) => toast(e.message));
+  return (
+    <Dialog kind="card" title={ask.title} onClose={onClose} footer={(shut) => (
+      <div className="flex justify-end gap-2">
+        <Button autoFocus onClick={shut}>Keep</Button>
+        <Button variant="danger" disabled={busy} onClick={async () => { if (await run(() => setDeleted(ask.collection, ask.id, true))) { toast(ask.done, undo); shut(); } }}>{busy ? "Deleting" : "Delete"}</Button>
+      </div>
+    )}>
+      {() => <><p className="text-ink-2">{ask.note}</p><Problem className="mt-3">{problem}</Problem></>}
+    </Dialog>
   );
 }

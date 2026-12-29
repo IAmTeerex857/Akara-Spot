@@ -1,12 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
-import { SUPABASE_KEY, SUPABASE_URL, configured, isOwner } from "@/lib/supabase/config";
+import { SUPABASE_KEY, SUPABASE_URL, configured } from "@/lib/supabase/config";
 
-/** Every page needs a signed-in owner. Without one, or without Supabase settings, only /login opens. */
+/** Every page needs a signed-in person. What each role may see is decided by the app layout and the database. */
 export async function proxy(request: NextRequest) {
   const atLogin = request.nextUrl.pathname === "/login";
   let response = NextResponse.next({ request });
-  let owner = false;
+  let signedIn = false;
 
   if (configured) {
     const supabase = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -20,10 +20,10 @@ export async function proxy(request: NextRequest) {
       },
     });
     const { data } = await supabase.auth.getClaims();
-    owner = isOwner(data?.claims);
+    signedIn = Boolean(data?.claims?.sub);
   }
 
-  if (owner === atLogin) {
+  if (signedIn === atLogin) {
     const url = request.nextUrl.clone();
     url.pathname = atLogin ? "/" : "/login";
     url.search = "";

@@ -7,17 +7,22 @@ import { useActions } from "@/components/actions";
 import { StoreMarks } from "@/components/charts";
 import { Tick } from "@/components/forms";
 import { PartyInput } from "@/components/party";
-import { Arcs, Button, Card, Field, IconButton, Input, PageHeader, QtyInput, Rolling, Select, cx, icon } from "@/components/ui";
+import { WaitingRuns } from "@/components/waiting-runs";
+import { Arcs, Button, Card, Field, IconButton, Input, PageHeader, Problem, QtyInput, Rolling, Select, cx, icon, useSave } from "@/components/ui";
 import { byName, count, summarizeStops } from "@/lib/calc";
 import { today } from "@/lib/dates";
-import { newId, upsert, useData } from "@/lib/store";
+import { useMe } from "@/lib/me";
+import { logRun, newId, useData } from "@/lib/store";
 import type { DeliveryStop } from "@/lib/types";
 import { Units } from "../view";
 
 export function LogRun() {
   const { drivers, routes, markets, products } = useData();
   const { toast } = useActions();
-  const [driverId, setDriverId] = useState("");
+  const me = useMe();
+  const [driverId, setDriverId] = useState(me.driverId ?? "");
+  const [runId, setRunId] = useState(newId);
+  const { busy, problem, run } = useSave();
   const [date, setDate] = useState(today());
   const [routeId, setRouteId] = useState("");
   const [stops, setStops] = useState<DeliveryStop[]>([]);
@@ -43,13 +48,15 @@ export function LogRun() {
     setExtra({ name: "" });
     setErrors({});
   };
-  const save = () => {
+  const save = async () => {
     const driver = drivers.find((d) => d.id === driverId);
     const e = { driver: driver ? undefined : "Choose the driver", stops: t.storesDelivered ? undefined : "Tick at least one store as delivered" };
     setErrors(e);
     if (!driver || e.stops) { top.current?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-    upsert("deliveries", { id: newId(), createdAt: Date.now(), date: date || today(), driverId, driverName: driver.name, route: routes.find((r) => r.id === routeId)?.name ?? "Ad hoc", stops, ...t });
-    toast(`Run saved, ${count(t.totalUnits, "unit")} to ${count(t.storesDelivered, "store")}`);
+    let result = "saved";
+    if (!(await run(async () => { result = await logRun({ id: runId, date: date || today(), driverId, driverName: driver.name, route: routes.find((r) => r.id === routeId)?.name ?? "Ad hoc", stops }); }))) return;
+    toast(result === "saved" ? `Run saved, ${count(t.totalUnits, "unit")} to ${count(t.storesDelivered, "store")}` : "No signal. The run is kept on this phone and will send itself");
+    setRunId(newId());
     // The driver stays selected, ready for the next run.
     setRouteId("");
     setStops([]);
@@ -61,11 +68,12 @@ export function LogRun() {
     <div ref={top} className="scroll-mt-8">
       <Link href="/deliveries" className="press mb-1 inline-flex h-11 items-center gap-1.5 rounded-lg text-ink-3 hover:text-ink md:h-8"><ArrowLeft {...icon} />Deliveries</Link>
       <PageHeader title="Log a run" />
+      <WaitingRuns />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="grid min-w-0 gap-4">
           <Card className="grid gap-4 p-5 sm:grid-cols-3 md:p-6">
             <Field label="Route">{(p) => <Select {...p} value={routeId} onChange={(e) => pickRoute(e.target.value)}><option value="">No route (ad hoc)</option>{byName(routes).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>}</Field>
-            <Field label="Driver" error={errors.driver}>{(p) => <Select {...p} value={driverId} onChange={(e) => { setDriverId(e.target.value); setErrors((x) => ({ ...x, driver: undefined })); }}><option value="">Choose a driver</option>{byName(drivers).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>}</Field>
+            <Field label="Driver" error={errors.driver}>{(p) => <Select {...p} disabled={me.role === "driver"} value={driverId} onChange={(e) => { setDriverId(e.target.value); setErrors((x) => ({ ...x, driver: undefined })); }}><option value="">Choose a driver</option>{byName(drivers).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>}</Field>
             <Field label="Date">{(p) => <Input {...p} type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
           </Card>
           <Card>
@@ -103,7 +111,8 @@ export function LogRun() {
             <p className="mb-3 mt-4">{ready ? `${t.storesDelivered} of ${count(t.storesPlanned, "store")}` : "No stores yet"}</p>
             <StoreMarks light done={t.storesDelivered} planned={t.storesPlanned} />
             <Units light products={products} units={t.unitsByProduct} className="mt-5 border-t border-white/15 pt-4" />
-            <button type="button" onClick={save} className="press mt-6 h-12 w-full rounded-xl bg-[#fdf3ec] font-medium text-[#74290f] hover:bg-white">Save run</button>
+            {problem && <Problem className="mt-6 bg-[#fbeae8] text-[#b3261e]">{problem}</Problem>}
+            <button type="button" disabled={busy} onClick={save} className="press mt-6 h-12 w-full rounded-xl bg-[#fdf3ec] font-medium text-[#74290f] hover:bg-white disabled:opacity-60">{busy ? "Saving" : "Save run"}</button>
           </div>
         </section>
       </div>

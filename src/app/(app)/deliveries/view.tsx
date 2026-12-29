@@ -5,10 +5,12 @@ import { useState } from "react";
 import { ChevronDown, Download, Plus } from "lucide-react";
 import { useActions } from "@/components/actions";
 import { StoreMarks } from "@/components/charts";
+import { WaitingRuns } from "@/components/waiting-runs";
 import { Avatar, Button, Card, CardHead, DeleteButton, EmptyState, PageHeader, Pager, Segmented, Stat, cx, icon, usePage } from "@/components/ui";
 import { count, newestFirst, performance } from "@/lib/calc";
 import { deliveriesCSV, download } from "@/lib/csv";
 import { formatDate, today } from "@/lib/dates";
+import { useMe } from "@/lib/me";
 import { useData } from "@/lib/store";
 import type { Delivery, Period, Product } from "@/lib/types";
 
@@ -17,16 +19,18 @@ const WORDS: Record<Period, string> = { today: "Today", week: "Today and the six
 
 export function Deliveries() {
   const db = useData();
+  const mine = useMe().role === "driver";
   const [period, setPeriod] = useState<Period>("week");
   const p = performance(db.deliveries, period);
   const pg = usePage(newestFirst(db.deliveries), 8);
   const num = (n?: number) => (n ? n.toLocaleString("en-NG") : <span className="text-ink-3">0</span>);
   return (
     <>
-      <PageHeader title="Deliveries" note="Who delivered what, and to which stores">
+      <PageHeader title={mine ? "My runs" : "Deliveries"} note={mine ? "What you delivered, and to which stores" : "Who delivered what, and to which stores"}>
         <Button onClick={() => download(`akara-deliveries-${today()}.csv`, deliveriesCSV(db))} disabled={!db.deliveries.length}><Download {...icon} />Export CSV</Button>
         <Link href="/deliveries/new" className="press inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-4 font-medium text-white hover:bg-accent-hover md:h-10"><Plus {...icon} />Log a run</Link>
       </PageHeader>
+      <WaitingRuns />
       <Card className="mb-4">
         <CardHead title="Delivery performance" note={WORDS[period]}><Segmented label="Period" value={period} onChange={setPeriod} options={PERIODS} /></CardHead>
         <div className="grid grid-cols-3 divide-x divide-line border-y border-line">

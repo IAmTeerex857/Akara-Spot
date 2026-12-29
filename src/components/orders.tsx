@@ -2,14 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
-import { balanceOf, byName, count, naira, orderTotal, paidOn, settle } from "@/lib/calc";
+import { balanceOf, byName, count, naira, orderTotal, paidOn } from "@/lib/calc";
 import { formatDate, formatLong, today } from "@/lib/dates";
 import type { ParsedMessage } from "@/lib/parse";
-import { newId, upsert, useData } from "@/lib/store";
+import { newId, recordPayment, saveOrder, useData } from "@/lib/store";
 import { CHANNELS, type Channel, type Order, type PaymentStatus } from "@/lib/types";
 import { useActions } from "./actions";
 import { PartyInput } from "./party";
-import { Badge, Button, DeleteButton, Dialog, Dot, Field, Input, MoneyInput, QtyInput, Rolling, Segmented, cx, icon } from "./ui";
+import { Badge, Button, DeleteButton, Dialog, Dot, Field, Input, MoneyInput, Problem, QtyInput, Rolling, Segmented, cx, icon, useSave } from "./ui";
 
 export const channelLabel = (c: Channel) => CHANNELS.find((x) => x.id === c)!.label;
 export const channelColor = (c: Channel) => `var(--ch-${c})`;
@@ -47,6 +47,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
   );
   const [touched, setTouched] = useState(Boolean(from));
   const [errors, setErrors] = useState<{ party?: string; items?: string; date?: string }>({});
+  const [id] = useState(() => order?.id ?? newId());
+  const { busy, problem, run } = useSave();
   const total = orderTotal(lines);
   const options = useMemo(() => byName<{ id: string; name: string; note?: string }>(channel === "market" ? markets.map((m) => ({ id: m.id, name: m.name, note: m.location })) : customers.map((c) => ({ id: c.id, name: c.name }))), [channel, markets, customers]);
 
@@ -61,7 +63,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
   };
   const edit = (i: number, patch: Partial<Line>) => { setTouched(true); setErrors((e) => ({ ...e, items: undefined })); setLines((l) => l.map((x, n) => (n === i ? { ...x, ...patch } : x))); };
 
-  const save = (close: () => void) => {
+  const save = async (close: () => void) => {
     const items = lines.filter((l) => l.qty > 0).map(({ productId, name, qty, unitPrice }) => ({ productId, name, qty, unitPrice }));
     const e: typeof errors = {};
     if (channel === "market" && !party.trim()) e.party = "Choose or type the market this order is for";
@@ -69,14 +71,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
     if (!date) e.date = "Pick a date";
     setErrors(e);
     if (Object.keys(e).length) return;
-    upsert("orders", {
-      id: order?.id ?? newId(),
-      createdAt: order?.createdAt ?? Date.now(),
-      channel, date, items, total,
-      party: party.trim() || (channel === "walk-in" ? "Walk-in" : "Direct customer"),
-      partyId,
-      ...settle(total, payment, order?.payments ?? [], today(), newId),
-    });
+    if (!(await run(() => saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment })))) return;
     toast(order ? "Order updated" : `Order saved, ${naira(total)}`);
     close();
   };
@@ -84,10 +79,10 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Pars
   return (
     <Dialog title={order ? "Edit order" : "New order"} onClose={onClose} dirty={touched} className="md:!w-[560px]"
       footer={(close) => (
-        <div className="flex items-center justify-between gap-4">
+        <><Problem className="mb-3">{problem}</Problem><div className="flex items-center justify-between gap-4">
           <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-2xl leading-8 tracking-[-0.02em]"><Rolling text={naira(total)} /></p></div>
-          <Button variant="primary" size="lg" onClick={() => save(close)}>{order ? "Save changes" : "Save order"}</Button>
-        </div>
+          <Button variant="primary" size="lg" disabled={busy} onClick={() => save(close)}>{busy ? "Saving" : order ? "Save changes" : "Save order"}</Button>
+        </div></>
       )}>
       {() => (
         <div className="grid gap-5">
@@ -137,12 +132,16 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
   const owed = o ? balanceOf(o) : 0;
   const [typed, setTyped] = useState<number | null>(null);
   const [error, setError] = useState<string>();
+  const [payId, setPayId] = useState(newId);
+  const { busy, problem, run } = useSave();
   if (!o) return null;
   const amount = typed ?? owed;
-  const record = () => {
+  const record = async () => {
     if (amount < 1) return setError("Enter an amount above zero");
     if (amount > owed) return setError(`Only ${naira(owed)} is still owed`);
-    upsert("orders", { ...o, payment: amount === owed ? "paid" : "pending", payments: [...o.payments, { id: newId(), amount, date: today() }] });
+    // The same id is kept until it lands, so pressing again after a dropped reply cannot pay twice.
+    if (!(await run(() => recordPayment(o.id, payId, amount)))) return;
+    setPayId(newId());
     toast(amount === owed ? "Order paid in full" : `${naira(amount)} recorded, ${naira(owed - amount)} still owed`);
     setTyped(null);
     setError(undefined);
@@ -150,9 +149,9 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
   return (
     <Dialog title={o.party} note={<span className="flex items-center gap-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)} order, {formatLong(o.date)}</span>} onClose={onClose}
       footer={(close) => (
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <DeleteButton label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${naira(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" }); }} />
-          <Button onClick={() => open({ t: "order", order: o })}><Pencil {...icon} />Edit order</Button>
+          <Button className="ml-auto" onClick={() => open({ t: "order", order: o })}><Pencil {...icon} />Edit order</Button>
         </div>
       )}>
       {() => (
@@ -170,8 +169,8 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
           {o.payment === "pending" && (
             <div className="rounded-2xl bg-sunken p-4">
               <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">Record a payment</p><p className="fig text-ink-2">{naira(owed)} owed</p></div>
-              <Field label="Amount received" error={error}>{(p) => <MoneyInput {...p} value={amount} onChange={(n) => { setTyped(n); setError(undefined); }} />}</Field>
-              <Button variant="primary" className="mt-3 w-full" onClick={record}>{amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
+              <Field label="Amount received" error={error ?? problem}>{(p) => <MoneyInput {...p} value={amount} onChange={(n) => { setTyped(n); setError(undefined); }} />}</Field>
+              <Button variant="primary" className="mt-3 w-full" disabled={busy} onClick={record}>{busy ? "Saving" : amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
             </div>
           )}
           {o.payments.length > 0 && (

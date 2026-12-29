@@ -31,8 +31,8 @@ export function deliveriesCSV(db: DB) {
     ),
   ]);
 }
-export function download(name: string, csv: string) {
-  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+export function download(name: string, text: string, type = "text/csv") {
+  const url = URL.createObjectURL(new Blob(type === "text/csv" ? ["\ufeff", text] : [text], { type: `${type};charset=utf-8` }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;

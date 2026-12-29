@@ -8,12 +8,14 @@ import { Button, Card, DeleteButton, Dot, EmptyState, IconButton, PageHeader, Pa
 import { balanceOf, count, naira, newestFirst, sum } from "@/lib/calc";
 import { download, ordersCSV } from "@/lib/csv";
 import { formatDate, today } from "@/lib/dates";
+import { useMe } from "@/lib/me";
 import { useData } from "@/lib/store";
 import type { Channel, Order } from "@/lib/types";
 
 export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
   const db = useData();
   const { open, askDelete } = useActions();
+  const money = useMe().role === "owner" || db.staffSeeFinancials;
   const [q, setQ] = useState(q0);
   const [channel, setChannel] = useState<Channel | "all">("all");
   const [owed, setOwed] = useState<"all" | "pending" | "paid">(pending ? "pending" : "all");
@@ -28,7 +30,7 @@ export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
 
   return (
     <>
-      <PageHeader title="Orders" note={`${count(list.length, "order")} worth ${naira(sum(list.map((o) => o.total)))}${owing ? `, ${naira(owing)} still owed` : ""}`}>
+      <PageHeader title="Orders" note={`${count(list.length, "order")}${money ? ` worth ${naira(sum(list.map((o) => o.total)))}` : ""}${owing ? `, ${naira(owing)} still owed` : ""}`}>
         <Button onClick={() => download(`akara-orders-${today()}.csv`, ordersCSV(db, list))} disabled={!list.length}><Download {...icon} />Export CSV</Button>
         <Button onClick={() => open({ t: "quick" })} className="max-md:hidden"><MessageSquareText {...icon} />Add from WhatsApp</Button>
         <Button variant="primary" onClick={() => open({ t: "order" })}><Plus {...icon} />New order</Button>

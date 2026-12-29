@@ -1,6 +1,7 @@
 "use client";
 
 import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useMe } from "@/lib/me";
 import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Search, X } from "lucide-react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -34,8 +35,9 @@ export function IconButton({ label, className, ...p }: ButtonHTMLAttributes<HTML
   );
 }
 
-/** A bin whose lid lifts on hover, before the confirmation opens. */
+/** A bin whose lid lifts on hover, before the confirmation opens. Only the owner can delete. */
 export function DeleteButton({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
+  if (useMe().role !== "owner") return null;
   return (
     <IconButton label={label} onClick={onClick} className={cx("group/bin hover:bg-bad-soft hover:text-bad", className)}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -283,6 +285,31 @@ export function Dialog({ title, note, onClose, children, footer, kind = "panel",
     </dialog>
   );
 }
+
+/** Runs a save, keeps the button busy meanwhile, and holds on to the message if it fails. */
+export function useSave() {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const lock = useRef(false);
+  const run = async (work: () => Promise<void>): Promise<boolean> => {
+    if (lock.current) return false;
+    lock.current = true;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await work();
+      return true;
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "That did not save. Try again");
+      return false;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+  return { busy, problem, run };
+}
+export const Problem = ({ children, className }: { children?: string; className?: string }) => (children ? <p role="alert" className={cx("rounded-xl bg-bad-soft px-3 py-2.5 text-bad", className)}>{children}</p> : null);
 
 export const Skeleton = ({ className }: { className?: string }) => <div aria-hidden className={cx("skeleton rounded-xl", className)} />;
 export function Avatar({ name }: { name: string }) {

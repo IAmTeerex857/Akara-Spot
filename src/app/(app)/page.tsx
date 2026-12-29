@@ -6,14 +6,16 @@ import { ArrowRight, MessageSquareText, Plus } from "lucide-react";
 import { useActions } from "@/components/actions";
 import { ChannelArc, RankBars, SalesBars, StoreMarks } from "@/components/charts";
 import { PaymentBadge, channelColor, itemsText } from "@/components/orders";
-import { Arcs, Button, Card, CardHead, Dot, PageHeader, Rolling, Stat, icon } from "@/components/ui";
+import { Arcs, Button, Card, CardHead, Dot, EmptyState, PageHeader, Rolling, Stat, icon } from "@/components/ui";
 import { balanceOf, count, figures, naira, newestFirst, performance, revenueByChannel, unitsSold } from "@/lib/calc";
 import { addDays, formatDate, formatLong, today } from "@/lib/dates";
+import { useMe } from "@/lib/me";
 import { useData } from "@/lib/store";
 
 export default function Dashboard() {
   const db = useData();
   const { open } = useActions();
+  const money = useMe().role === "owner" || db.staffSeeFinancials;
   const now = today();
   const f = useMemo(() => figures(db), [db]);
   const runs = useMemo(() => performance(db.deliveries, "today", now), [db.deliveries, now]);
@@ -34,11 +36,17 @@ export default function Dashboard() {
       </PageHeader>
 
       <div className="grid gap-4 xl:grid-cols-12">
-        <Card className="grid grid-cols-2 sm:grid-cols-3 xl:col-span-8">
+        {!money && (
+          <Card className="grid grid-cols-2 xl:col-span-8">
+            <Stat label="Orders today" value={<Rolling text={String(days.at(-1)!.orders)} />} note={`${count(db.orders.length, "order")} in all`} />
+            <Stat label="Waiting for payment" value={<Rolling text={String(owing.length)} />} note={owing.length === 1 ? "order" : "orders"} className="border-l border-line" />
+          </Card>
+        )}
+        {money && <Card className="grid grid-cols-2 sm:grid-cols-3 xl:col-span-8">
           <Stat label="Revenue" value={<Rolling text={naira(f.revenue)} />} note={count(db.orders.length, "order")} className="max-sm:col-span-2 max-sm:border-b max-sm:border-line" />
           <Stat label="Expenses" value={<Rolling text={naira(f.expenses)} />} note={count(db.expenses.length, "expense")} className="sm:border-l sm:border-line" />
           <Stat label="Net profit" value={<Rolling text={naira(f.profit)} />} note="Revenue minus expenses" className="border-l border-line" />
-        </Card>
+        </Card>}
         <section className="relative overflow-hidden rounded-[20px] bg-rust text-[#fdf3ec] xl:col-span-4">
           <Arcs className="absolute -bottom-px -right-20 w-64 text-[#a63f1f]" />
           <div className="relative p-5 md:px-6">
@@ -48,14 +56,14 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <Card className="xl:col-span-8">
+        {money && <><Card className="xl:col-span-8">
           <CardHead title="Sales by day" note="Order totals, last 14 days" className="pb-2" />
           <SalesBars days={days} />
         </Card>
         <Card className="xl:col-span-4">
           <CardHead title="Revenue by channel" note="All orders" />
           <ChannelArc data={revenueByChannel(db.orders)} />
-        </Card>
+        </Card></>}
 
         <Card className="xl:col-span-4">
           <CardHead title="Deliveries today" note={runs.runs ? `${count(runs.runs, "run")} logged` : "No runs logged yet"}><Link href="/deliveries/new" className="press flex h-11 items-center rounded-lg text-[13px] font-medium text-accent-ink hover:underline md:h-6">Log a run</Link></CardHead>
@@ -73,7 +81,7 @@ export default function Dashboard() {
         </Card>
         <Card className="xl:col-span-3">
           <CardHead title={sold[0] ? `${sold[0].name} sells most` : "Top seller"} note="Units across all orders" />
-          <div className="px-5 pb-6 md:px-6"><RankBars rows={sold.map((s) => ({ id: s.productId, label: s.name, value: s.qty }))} /></div>
+          <div className="px-5 pb-6 md:px-6">{!sold.length && <p className="text-ink-3">Shows up after the first order</p>}<RankBars rows={sold.map((s) => ({ id: s.productId, label: s.name, value: s.qty }))} /></div>
         </Card>
         <Card className="xl:col-span-5">
           <CardHead title="Recent orders"><Link href="/orders" className="press flex h-11 items-center rounded-lg text-[13px] font-medium text-accent-ink hover:underline md:h-6">All orders</Link></CardHead>
@@ -88,6 +96,7 @@ export default function Dashboard() {
               </li>
             ))}
           </ul>
+          {!recent.length && <EmptyState title="No orders yet" note="Add one, or paste a WhatsApp message" />}
         </Card>
       </div>
     </>

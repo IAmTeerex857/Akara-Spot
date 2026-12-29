@@ -8,18 +8,20 @@ import { Badge, Button, Card, CardHead, DeleteButton, EmptyState, IconButton, Pa
 import { count, naira, newestFirst, sum } from "@/lib/calc";
 import { download, expensesCSV } from "@/lib/csv";
 import { formatDate, today } from "@/lib/dates";
+import { useMe } from "@/lib/me";
 import { useData } from "@/lib/store";
 import { EXPENSE_CATEGORIES } from "@/lib/types";
 
 export function Expenses() {
   const db = useData();
   const { open, askDelete } = useActions();
+  const money = useMe().role === "owner" || db.staffSeeFinancials;
   const pg = usePage(useMemo(() => newestFirst(db.expenses), [db.expenses]));
   const total = sum(db.expenses.map((e) => e.amount));
   const by = EXPENSE_CATEGORIES.map((c) => ({ id: c, label: c, value: sum(db.expenses.filter((e) => e.category === c).map((e) => e.amount)) })).filter((r) => r.value).sort((a, b) => b.value - a.value);
   return (
     <>
-      <PageHeader title="Expenses" note={count(db.expenses.length, "expense")}>
+      <PageHeader title="Expenses" note={money ? count(db.expenses.length, "expense") : "You see the expenses you add"}>
         <Button onClick={() => download(`akara-expenses-${today()}.csv`, expensesCSV(db))} disabled={!db.expenses.length}><Download {...icon} />Export CSV</Button>
         <Button variant="primary" onClick={() => open({ t: "expense" })}><Plus {...icon} />Add expense</Button>
       </PageHeader>
@@ -36,10 +38,10 @@ export function Expenses() {
               </li>
             ))}
           </ul>
-          {!pg.rows.length && <EmptyState title="No expenses yet" note="Add what the business spends to see net profit" />}
+          {!pg.rows.length && <EmptyState title="No expenses yet" note={money ? "Add what the business spends to see net profit" : "Add what the business spends"} />}
           <Pager {...pg} />
         </Card>
-        {by.length > 0 && <Card><CardHead title="Where the money goes" className="pb-0" /><p className="fig px-5 pb-5 pt-1 text-[32px] leading-10 tracking-[-0.03em] md:px-6">{naira(total)}</p><div className="px-5 pb-6 md:px-6"><RankBars rows={by} unit={naira} /></div></Card>}
+        {money && by.length > 0 && <Card><CardHead title="Where the money goes" className="pb-0" /><p className="fig px-5 pb-5 pt-1 text-[32px] leading-10 tracking-[-0.03em] md:px-6">{naira(total)}</p><div className="px-5 pb-6 md:px-6"><RankBars rows={by} unit={naira} /></div></Card>}
       </div>
     </>
   );

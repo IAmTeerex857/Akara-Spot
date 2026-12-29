@@ -1,8 +1,6 @@
-import type { DB, Delivery, DeliveryStop, Expense, ExpenseCategory, Order, Product } from "./types.ts";
-import { addDays, today } from "./dates.ts";
-import { orderTotal, summarizeStops } from "./calc.ts";
-
-export const DB_VERSION = 1;
+import type { DB, Delivery, DeliveryStop, Expense, ExpenseCategory, Order, Product } from "../../src/lib/types.ts";
+import { addDays, today } from "../../src/lib/dates.ts";
+import { orderTotal, summarizeStops } from "../../src/lib/calc.ts";
 
 /** Placeholder prices. Wholesale is 80% of retail until the owner confirms real ones. */
 const retail: [string, string, string, number][] = [
@@ -14,7 +12,7 @@ const retail: [string, string, string, number][] = [
 ];
 export const PRODUCTS: Product[] = retail.map(([id, name, short, r]) => ({ id, name, short, retailPrice: r, wholesalePrice: Math.round(r * 0.8) }));
 
-/** Made-up records, dated back from today, so every screen has something to show. */
+/** Made-up records for the tests. */
 export function seed(now: string = today()): DB {
   let s = 20261229;
   const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -115,5 +113,5 @@ export function seed(now: string = today()): DB {
     if (back === 20) spend(date, "Oven door repair", "Other", 28000);
     if (back === 0) spend(date, "Vegetable oil, 25 litres", "Ingredients", 61500);
   }
-  return { version: DB_VERSION, products: PRODUCTS.map((p) => ({ ...p })), orders, customers, markets, expenses, drivers, routes, deliveries };
+  return { staffSeeFinancials: false, products: PRODUCTS.map((p) => ({ ...p })), orders, customers, markets, expenses, drivers, routes, deliveries };
 }

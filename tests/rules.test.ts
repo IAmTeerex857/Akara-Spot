@@ -1,14 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { balanceOf, figures, orderTotal, performance, settle, summarizeStops } from "../src/lib/calc.ts";
+import { balanceOf, figures, orderTotal, performance, summarizeStops } from "../src/lib/calc.ts";
 import { parseMessage } from "../src/lib/parse.ts";
 import { addDays, inPeriod, today } from "../src/lib/dates.ts";
-import { PRODUCTS, seed } from "../src/lib/seed.ts";
+import { PRODUCTS, seed } from "./fixtures/sample.ts";
 import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
 
 const db = seed("2026-12-29");
-let n = 0;
-const id = () => `t${++n}`;
 
 test("order total is qty times unit price; 10 Agege Bread at wholesale", () => {
   const p = PRODUCTS[0];
@@ -26,11 +24,7 @@ test("payments lower what is owed", () => {
   const o = { total: 9600, payment: "pending" as const, payments: [] as { id: string; amount: number; date: string }[] };
   assert.equal(balanceOf(o), 9600);
   assert.equal(balanceOf({ ...o, payments: [{ id: "a", amount: 4000, date: "2026-12-29" }] }), 5600);
-  const s = settle(9600, "paid", [{ id: "a", amount: 4000, date: "2026-12-29" }], "2026-12-29", id);
-  assert.equal(s.payments.reduce((a, p) => a + p.amount, 0), 9600);
-  assert.equal(balanceOf({ total: 9600, ...s }), 0);
-  assert.equal(settle(5000, "paid", s.payments, "2026-12-29", id).payments.reduce((a, p) => a + p.amount, 0), 5000);
-  assert.deepEqual(settle(9600, "pending", s.payments, "2026-12-29", id).payments, []);
+  assert.equal(balanceOf({ ...o, payment: "paid" }), 0);
 });
 test("a run of 3 stores with 2 ticked is 45 units, skipped units do not count", () => {
   const r = summarizeStops([

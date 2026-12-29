@@ -4,47 +4,69 @@ import { Liquid } from "liquid-gooey";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { Banknote, House, LogOut, Menu, MessageSquareText, Moon, Plus, ReceiptText, Search, Sun, Truck } from "lucide-react";
+import { Banknote, House, LogOut, Menu, MessageSquareText, Moon, Plus, ReceiptText, Route as RouteIcon, Search, Sun, Truck } from "lucide-react";
 import { signOut } from "@/app/login/actions";
-import { DataContext, useDB } from "@/lib/store";
+import { MeContext, homeOf, isOffice, mayOpen, useMe } from "@/lib/me";
+import { DataContext, load, start, useData, useStore } from "@/lib/store";
+import { type Me, ROLES } from "@/lib/types";
 import { ActionsProvider, useActions } from "./actions";
 import { Logo, Mark } from "./logo";
-import { ALL, NAV, SETTINGS, isActive } from "./nav";
-import { Dialog, IconButton, Skeleton, cx, icon } from "./ui";
+import { ALL, SETTINGS, isActive, navFor } from "./nav";
+import { Button, Dialog, IconButton, Skeleton, cx, icon } from "./ui";
 
-export function Shell({ email, children }: { email: string; children: ReactNode }) {
-  const db = useDB();
-  if (!db) return <Loading />;
+export function Shell({ me, children }: { me: Me; children: ReactNode }) {
+  const { db, failed } = useStore();
+  useEffect(() => start(me.id), [me.id]);
+  if (!db) return failed ? <Unreachable /> : <Loading />;
   return (
-    <DataContext.Provider value={db}>
-      <ActionsProvider><Frame email={email}>{children}</Frame></ActionsProvider>
-    </DataContext.Provider>
+    <MeContext.Provider value={me}>
+      <DataContext.Provider value={db}>
+        <ActionsProvider><Frame>{children}</Frame></ActionsProvider>
+      </DataContext.Provider>
+    </MeContext.Provider>
   );
 }
 
-function Frame({ email, children }: { email: string; children: ReactNode }) {
+function Unreachable() {
+  return (
+    <main className="grid min-h-dvh place-content-center justify-items-center gap-2 px-6 text-center">
+      <Logo className="mb-4 h-24 text-accent-ink" />
+      <h1 className="text-2xl tracking-[-0.02em]">Could not load the records</h1>
+      <p className="mb-4 text-ink-3">Check your signal, then try again</p>
+      <Button variant="primary" onClick={() => void load()}>Try again</Button>
+    </main>
+  );
+}
+
+function Frame({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const router = useRouter();
+  const me = useMe();
+  const office = isOffice(me);
+  const allowed = mayOpen(me, path);
   const { open } = useActions();
+  useEffect(() => { if (!allowed) router.replace(homeOf(me)); }, [allowed, me, router]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (!document.querySelector("dialog[open]")) open({ t: "command" });
+        if (office && !document.querySelector("dialog[open]")) open({ t: "command" });
       }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [open]);
+  }, [open, office]);
+  if (!allowed) return <Loading />;
   return (
     <div className="lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
       <a href="#main" className="fixed left-4 top-4 z-50 -translate-y-20 rounded-xl bg-iron px-4 py-3 text-on-iron focus:translate-y-0">Skip to content</a>
-      <Sidebar path={path} email={email} />
+      <Sidebar path={path} />
       <header className="flex items-center justify-between px-4 pt-4 md:px-8 lg:hidden">
         <Link href="/" aria-label="Akara Spot, dashboard"><Logo className="h-12 text-accent-ink" /></Link>
-        <IconButton label="Search" onClick={() => open({ t: "command" })} className="rounded-full border border-line bg-surface md:size-11 md:rounded-full"><Search {...icon} size={18} /></IconButton>
+        {office && <IconButton label="Search" onClick={() => open({ t: "command" })} className="rounded-full border border-line bg-surface md:size-11 md:rounded-full"><Search {...icon} size={18} /></IconButton>}
       </header>
       <main id="main" key={path} className="page-in mx-auto w-full min-w-0 max-w-[1440px] px-4 pb-32 pt-5 md:px-8 lg:pb-10 lg:pt-8">{children}</main>
-      <MobileBar path={path} email={email} />
+      <MobileBar path={path} />
     </div>
   );
 }
@@ -60,11 +82,11 @@ function NavLink({ href, label, icon: I, active, count, onClick }: { href: strin
 }
 
 function NavGroups({ path, onClick }: { path: string; onClick?: () => void }) {
-  const db = useDB();
-  const pending = db?.orders.filter((o) => o.payment === "pending").length;
+  const pending = useData().orders.filter((o) => o.payment === "pending").length;
+  const me = useMe();
   return (
     <>
-      {NAV.map((g) => (
+      {navFor(me).map((g) => (
         <div key={g.group} className="grid gap-0.5">
           {g.group && <p className="mb-1 px-3 text-xs text-ink-3">{g.group}</p>}
           {g.items.map((i) => <NavLink key={i.href} {...i} active={isActive(i.href, path)} count={i.href === "/orders" ? pending : undefined} onClick={onClick} />)}
@@ -74,29 +96,31 @@ function NavGroups({ path, onClick }: { path: string; onClick?: () => void }) {
   );
 }
 
-function Sidebar({ path, email }: { path: string; email: string }) {
+function Sidebar({ path }: { path: string }) {
+  const office = isOffice(useMe());
   const { open } = useActions();
   return (
     <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto px-4 pb-4 pt-6 lg:flex">
       <Link href="/" aria-label="Akara Spot, dashboard" className="w-fit rounded-lg px-3"><Logo className="h-[72px] text-accent-ink" /></Link>
-      <button type="button" onClick={() => open({ t: "command" })} className="press flex h-10 items-center gap-2.5 rounded-xl border border-line bg-surface px-3 text-ink-3 hover:border-line-strong">
+      {office && <button type="button" onClick={() => open({ t: "command" })} className="press flex h-10 items-center gap-2.5 rounded-xl border border-line bg-surface px-3 text-ink-3 hover:border-line-strong">
         <Search {...icon} /><span className="flex-1 text-left">Search</span><kbd className="rounded-md bg-sunken px-1.5 font-sans text-xs">⌘K</kbd>
-      </button>
+      </button>}
       <nav aria-label="Main" className="grid gap-6"><NavGroups path={path} /></nav>
       <div className="mt-auto grid gap-4">
         <NavLink {...SETTINGS} active={isActive(SETTINGS.href, path)} />
         <ThemeToggle />
-        <Account email={email} />
+        <Account />
       </div>
     </aside>
   );
 }
 
-function Account({ email }: { email: string }) {
+function Account() {
+  const me = useMe();
   return (
     <div className="flex items-center gap-3 border-t border-line pt-4">
       <Mark className="size-9 rounded-[10px]" />
-      <div className="min-w-0 flex-1"><p className="font-medium">Owner</p><p className="truncate text-xs text-ink-3" title={email}>{email}</p></div>
+      <div className="min-w-0 flex-1"><p className="truncate font-medium">{me.name}</p><p className="truncate text-xs text-ink-3" title={me.email}>{ROLES.find((r) => r.id === me.role)?.label}</p></div>
       <form action={signOut}><IconButton type="submit" label="Sign out" className="hover:bg-line"><LogOut {...icon} /></IconButton></form>
     </div>
   );
@@ -133,12 +157,15 @@ export function ThemeToggle() {
   );
 }
 
-const TABS = [
+const DRIVER_TABS = [{ href: "/deliveries", label: "Runs", icon: Truck }, { href: "/drivers", label: "Routes", icon: RouteIcon }];
+const OFFICE_TABS = [
   { href: "/", label: "Home", icon: House },
   { href: "/orders", label: "Orders", icon: ReceiptText },
   { href: "/deliveries", label: "Runs", icon: Truck },
 ];
-function MobileBar({ path, email }: { path: string; email: string }) {
+function MobileBar({ path }: { path: string }) {
+  const me = useMe();
+  const TABS = isOffice(me) ? OFFICE_TABS : DRIVER_TABS;
   const [more, setMore] = useState(false);
   const inMore = !TABS.some((t) => isActive(t.href, path));
   return (
@@ -150,14 +177,14 @@ function MobileBar({ path, email }: { path: string; email: string }) {
         })}
         <button type="button" aria-label="More pages" onClick={() => setMore(true)} className={cx("press flex h-12 items-center justify-center gap-2 rounded-full font-medium", inMore ? "bg-accent-soft px-4 text-accent-ink" : "w-12 text-ink-2")}><Menu {...icon} size={20} />{inMore && "More"}</button>
       </nav>
-      {path !== "/deliveries/new" && <SpeedDial />}
+      {path !== "/deliveries/new" && (isOffice(me) ? <SpeedDial /> : <Link href="/deliveries/new" aria-label="Log a run" className="press pointer-events-auto grid size-[60px] place-items-center rounded-full bg-accent text-white"><Plus {...icon} size={24} /></Link>)}
       {more && (
         <Dialog title="Akara Spot" onClose={() => setMore(false)} className="pointer-events-auto">
           {(close) => (
             <div className="grid gap-5">
               <nav aria-label="All pages" className="grid gap-4"><NavGroups path={path} onClick={close} /><NavLink {...SETTINGS} active={isActive(SETTINGS.href, path)} onClick={close} /></nav>
               <ThemeToggle />
-              <Account email={email} />
+              <Account />
             </div>
           )}
         </Dialog>

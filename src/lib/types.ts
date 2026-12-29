@@ -15,6 +15,22 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = ["Ingredients", "Packaging"
 interface Rec {
   id: string;
   createdAt: number;
+  updatedAt?: number;
+}
+
+export type Role = "owner" | "staff" | "driver";
+export const ROLES: { id: Role; label: string; note: string }[] = [
+  { id: "owner", label: "Owner", note: "Everything, including prices, team and deletions" },
+  { id: "staff", label: "Office staff", note: "Orders, customers, markets, expenses, drivers and routes" },
+  { id: "driver", label: "Driver", note: "Their own routes and runs only" },
+];
+/** The signed-in person. */
+export interface Me {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  driverId?: string;
 }
 
 export interface Product {
@@ -98,7 +114,7 @@ export interface Delivery extends Rec {
 }
 
 export interface DB {
-  version: number;
+  staffSeeFinancials: boolean;
   products: Product[];
   orders: Order[];
   customers: Customer[];

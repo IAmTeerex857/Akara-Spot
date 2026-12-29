@@ -10,7 +10,7 @@ import { Dot, cx } from "./ui";
 /** Order totals per day. Past days are hatched, the last day is solid. */
 export function SalesBars({ days }: { days: { date: string; total: number; orders: number }[] }) {
   const [at, setAt] = useState<number | null>(null);
-  const peak = Math.max(1, ...days.map((d) => d.total));
+  const peak = Math.max(10_000, ...days.map((d) => d.total));
   const pow = 10 ** Math.floor(Math.log10(peak));
   const step = [0.5, 1, 2, 2.5, 5].map((m) => m * pow).find((s) => peak / s <= 4) ?? pow * 5;
   const top = Math.ceil(peak / step) * step;
