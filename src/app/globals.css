@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+/* Neutrals stay near grey with a trace of iron. Terracotta and rust are kept for the action, the selection and the one dark card. */
+:root {
+  --bg: #f2f1f0;
+  --surface: #ffffff;
+  --sunken: #f6f5f4;
+  --line: rgb(43 29 24 / 0.09);
+  --line-strong: rgb(43 29 24 / 0.17);
+  --ink: #1f1a18;
+  --ink-2: #5b534f;
+  --ink-3: #756c67;
+  --accent: #a63f1f;
+  --accent-hover: #8f3419;
+  --accent-ink: #9a3a1c;
+  --accent-soft: #f8ebe5;
+  --iron: #2b1d18;
+  --iron-hover: #3d2a23;
+  --on-iron: #fbf3ee;
+  --rust: #74290f;
+  --good: #1a7354;
+  --good-soft: #e6f3ed;
+  --warn: #8a5a0b;
+  --warn-soft: #faf0db;
+  --bad: #b3261e;
+  --bad-soft: #fbeae8;
+  --ch-market: #bf4f2b;
+  --ch-walk-in: #1b8a6b;
+  --ch-direct: #d99a2b;
+  --sh-card: 0 1px 2px rgb(43 29 24 / 0.04);
+  --sh-pop: 0 12px 32px -8px rgb(43 29 24 / 0.22), 0 2px 6px rgb(43 29 24 / 0.06);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: #131110;
+  --surface: #1d1b1a;
+  --sunken: #272423;
+  --line: rgb(255 240 232 / 0.09);
+  --line-strong: rgb(255 240 232 / 0.18);
+  --ink: #f4efec;
+  --ink-2: #b9afa9;
+  --ink-3: #9a8f89;
+  --accent: #c04c27;
+  --accent-hover: #cf5a34;
+  --accent-ink: #ec9270;
+  --accent-soft: #3a231a;
+  --iron: #f1e8e3;
+  --iron-hover: #ffffff;
+  --on-iron: #241914;
+  --rust: #74290f;
+  --good: #62c4a2;
+  --good-soft: #16302a;
+  --warn: #e2b45f;
+  --warn-soft: #362a14;
+  --bad: #f1897f;
+  --bad-soft: #3c1f1c;
+  --ch-market: #c8532c;
+  --ch-walk-in: #2a9d8f;
+  --ch-direct: #bf932e;
+  --sh-card: none;
+  --sh-pop: 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-iron: var(--iron);
+  --color-iron-hover: var(--iron-hover);
+  --color-on-iron: var(--on-iron);
+  --color-rust: var(--rust);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist-sans), var(--font-inter), sans-serif;
+  --shadow-card: var(--sh-card);
+  --shadow-pop: var(--sh-pop);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+  body { color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 500; }
+  button, [role="button"], select, summary, label:has(input[type="checkbox"]) { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+  ::selection { background: var(--accent-soft); color: var(--accent-ink); }
+  input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+  input[type="number"] { appearance: textfield; }
+}
+
+@utility fig { font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+@utility press { transition: transform 120ms var(--ease-out), background-color 160ms, color 160ms, border-color 160ms, opacity 160ms; &:active:not(:disabled) { transform: scale(0.97); } }
+
+/* Dialogs: a side panel on desktop, a bottom sheet on phones, a centred card for confirmations. */
+dialog { color: inherit; }
+dialog::backdrop { background: rgb(24 14 10 / 0.42); animation: fade 180ms both; }
+dialog[data-closing]::backdrop { animation: fade 150ms reverse both; }
+dialog[data-kind="panel"] { animation: up 300ms var(--ease-out) both; }
+dialog[data-kind="panel"][data-closing] { animation: down 150ms ease-in both; }
+dialog[data-kind="card"] { animation: rise 200ms var(--ease-out) both; }
+dialog[data-kind="card"][data-closing] { animation: fade 120ms reverse both; }
+@media (min-width: 768px) {
+  dialog[data-kind="panel"] { animation-name: inright; }
+  dialog[data-kind="panel"][data-closing] { animation-name: outright; }
+}
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes up { from { transform: translateY(100%); } }
+@keyframes down { to { transform: translateY(100%); } }
+@keyframes inright { from { transform: translateX(calc(100% + 16px)); } }
+@keyframes outright { to { transform: translateX(calc(100% + 16px)); } }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes page { from { opacity: 0; transform: translateY(6px); } }
+.page-in { animation: page 280ms var(--ease-out) both; }
+.skeleton { position: relative; overflow: hidden; background: var(--sunken); }
+.skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 70%, transparent), transparent); animation: sweep 1.5s linear infinite; }
+
+/* Bars: hatched for past days, solid for the day that matters. */
+.hatch { background-image: repeating-linear-gradient(135deg, var(--ch-market) 0 2px, transparent 2px 6px); background-color: color-mix(in srgb, var(--ch-market) 14%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}

@@ -1,0 +1,111 @@
+export type Channel = "walk-in" | "direct" | "market";
+export type PaymentStatus = "paid" | "pending";
+export type Terms = "Cash on delivery" | "Weekly credit" | "Consignment";
+export type ExpenseCategory = "Ingredients" | "Packaging" | "Labor" | "Utilities" | "Transport" | "Other";
+export type Period = "today" | "week" | "month" | "all";
+
+export const CHANNELS: { id: Channel; label: string }[] = [
+  { id: "walk-in", label: "Walk-in" },
+  { id: "direct", label: "Direct" },
+  { id: "market", label: "Market" },
+];
+export const TERMS: Terms[] = ["Cash on delivery", "Weekly credit", "Consignment"];
+export const EXPENSE_CATEGORIES: ExpenseCategory[] = ["Ingredients", "Packaging", "Labor", "Utilities", "Transport", "Other"];
+
+interface Rec {
+  id: string;
+  createdAt: number;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  short: string;
+  retailPrice: number;
+  wholesalePrice: number;
+}
+export interface OrderItem {
+  productId: string;
+  name: string;
+  qty: number;
+  /** Price at the time of sale. Later price changes never touch it. */
+  unitPrice: number;
+}
+export interface Payment {
+  id: string;
+  amount: number;
+  date: string;
+}
+export interface Order extends Rec {
+  channel: Channel;
+  /** Customer or market id, when the party is a saved one. */
+  partyId?: string;
+  party: string;
+  date: string;
+  items: OrderItem[];
+  total: number;
+  payment: PaymentStatus;
+  payments: Payment[];
+}
+export interface Customer extends Rec {
+  name: string;
+  phone: string;
+  notes: string;
+}
+export interface Market extends Rec {
+  name: string;
+  contact: string;
+  phone: string;
+  location: string;
+  terms: Terms;
+}
+export interface Expense extends Rec {
+  desc: string;
+  category: ExpenseCategory;
+  amount: number;
+  date: string;
+}
+export interface Driver extends Rec {
+  name: string;
+  phone: string;
+}
+export interface RouteStop {
+  name: string;
+  marketId?: string;
+}
+export interface Route extends Rec {
+  name: string;
+  area: string;
+  driverId?: string;
+  stops: RouteStop[];
+}
+export interface DeliveryStop extends RouteStop {
+  delivered: boolean;
+  /** Product id to quantity. */
+  items: Record<string, number>;
+}
+export interface Delivery extends Rec {
+  date: string;
+  driverId: string;
+  /** Kept for display, so the log still reads after a driver is deleted. */
+  driverName: string;
+  route: string;
+  stops: DeliveryStop[];
+  storesPlanned: number;
+  storesDelivered: number;
+  totalUnits: number;
+  unitsByProduct: Record<string, number>;
+}
+
+export interface DB {
+  version: number;
+  products: Product[];
+  orders: Order[];
+  customers: Customer[];
+  markets: Market[];
+  expenses: Expense[];
+  drivers: Driver[];
+  routes: Route[];
+  deliveries: Delivery[];
+}
+export type Collection = "orders" | "customers" | "markets" | "expenses" | "drivers" | "routes" | "deliveries";

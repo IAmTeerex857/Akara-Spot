@@ -1,0 +1,18 @@
+import { Banknote, House, ReceiptText, Route, Settings2, Store, Truck, Users } from "lucide-react";
+
+export const NAV = [
+  { group: "", items: [{ href: "/", label: "Dashboard", icon: House }] },
+  { group: "Sales", items: [
+    { href: "/orders", label: "Orders", icon: ReceiptText },
+    { href: "/customers", label: "Customers", icon: Users },
+    { href: "/markets", label: "Markets", icon: Store },
+  ] },
+  { group: "Field", items: [
+    { href: "/deliveries", label: "Deliveries", icon: Truck },
+    { href: "/drivers", label: "Drivers & Routes", icon: Route },
+  ] },
+  { group: "Money", items: [{ href: "/expenses", label: "Expenses", icon: Banknote }] },
+];
+export const SETTINGS = { href: "/settings", label: "Settings", icon: Settings2 };
+export const ALL = [...NAV.flatMap((g) => g.items), SETTINGS];
+export const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path.startsWith(href));

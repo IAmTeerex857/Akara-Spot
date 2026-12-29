@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { balanceOf, figures, orderTotal, performance, settle, summarizeStops } from "../src/lib/calc.ts";
+import { parseMessage } from "../src/lib/parse.ts";
+import { addDays, inPeriod, today } from "../src/lib/dates.ts";
+import { PRODUCTS, seed } from "../src/lib/seed.ts";
+import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
+
+const db = seed("2026-12-29");
+let n = 0;
+const id = () => `t${++n}`;
+
+test("order total is qty times unit price; 10 Agege Bread at wholesale", () => {
+  const p = PRODUCTS[0];
+  assert.equal(orderTotal([{ qty: 10, unitPrice: p.wholesalePrice }]), 10 * p.wholesalePrice);
+  assert.ok(PRODUCTS.every((x) => x.wholesalePrice === Math.round(x.retailPrice * 0.8)));
+});
+test("money figures follow the PRD", () => {
+  const f = figures(db);
+  assert.equal(f.revenue, db.orders.reduce((a, o) => a + o.total, 0));
+  assert.equal(f.profit, f.revenue - db.expenses.reduce((a, e) => a + e.amount, 0));
+  assert.equal(f.outstanding, db.orders.reduce((a, o) => a + balanceOf(o), 0));
+  assert.ok(db.orders.every((o) => o.items.length > 0 && o.total === orderTotal(o.items)));
+});
+test("payments lower what is owed", () => {
+  const o = { total: 9600, payment: "pending" as const, payments: [] as { id: string; amount: number; date: string }[] };
+  assert.equal(balanceOf(o), 9600);
+  assert.equal(balanceOf({ ...o, payments: [{ id: "a", amount: 4000, date: "2026-12-29" }] }), 5600);
+  const s = settle(9600, "paid", [{ id: "a", amount: 4000, date: "2026-12-29" }], "2026-12-29", id);
+  assert.equal(s.payments.reduce((a, p) => a + p.amount, 0), 9600);
+  assert.equal(balanceOf({ total: 9600, ...s }), 0);
+  assert.equal(settle(5000, "paid", s.payments, "2026-12-29", id).payments.reduce((a, p) => a + p.amount, 0), 5000);
+  assert.deepEqual(settle(9600, "pending", s.payments, "2026-12-29", id).payments, []);
+});
+test("a run of 3 stores with 2 ticked is 45 units, skipped units do not count", () => {
+  const r = summarizeStops([
+    { name: "A", delivered: true, items: { agege: 10, egg: 20 } },
+    { name: "B", delivered: true, items: { fish: 15 } },
+    { name: "C", delivered: false, items: { meat: 99 } },
+  ]);
+  assert.deepEqual([r.storesDelivered, r.storesPlanned, r.totalUnits], [2, 3, 45]);
+  assert.equal(r.unitsByProduct.meat, undefined);
+});
+test("periods", () => {
+  const now = "2026-12-29";
+  assert.ok(inPeriod("2026-12-23", "week", now) && !inPeriod("2026-12-22", "week", now));
+  assert.ok(inPeriod("2026-12-01", "month", now) && !inPeriod("2026-11-30", "month", now));
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(today(new Date("2026-12-29T23:30:00Z")), "2026-12-30");
+  const t = performance(db.deliveries, "today", now);
+  assert.equal(t.units, t.drivers.reduce((a, d) => a + d.units, 0));
+  assert.ok(performance(db.deliveries, "all", now).runs > t.runs);
+});
+test("WhatsApp messages", () => {
+  const p = (m: string) => parseMessage(m, db);
+  const a = p("2 bread and 5 fish rolls, I'm Amaka");
+  assert.equal(a.party, "Amaka");
+  assert.deepEqual(a.items, [{ productId: "agege", qty: 2 }, { productId: "fish", qty: 5 }]);
+  const b = p("Good morning, this is Mile 12 Market. Please send 40 agege bread, two dozen egg rolls and meat pie x 15");
+  assert.equal(b.channel, "market");
+  assert.equal(b.party, "Mile 12 Market, Stall 14");
+  assert.deepEqual(b.items, [{ productId: "agege", qty: 40 }, { productId: "egg", qty: 24 }, { productId: "meat", qty: 15 }]);
+  assert.deepEqual(p("three loaves of bread and a sausage roll pls").items, [{ productId: "agege", qty: 3 }, { productId: "sausage", qty: 1 }]);
+  assert.equal(p("Bola Akinwale here, 6 meat pies").partyId, db.customers[1].id);
+  assert.deepEqual(p("Do you open on Sunday?").items, []);
+});
+test("CSV is quoted and formula-safe", () => {
+  assert.equal(cell('Stall "14", Ketu'), '"Stall ""14"", Ketu"');
+  assert.equal(cell("=SUM(A1)"), "'=SUM(A1)");
+  assert.equal(ordersCSV(db).split("\r\n").length, db.orders.length + 1);
+  assert.equal(deliveriesCSV(db).split("\r\n").length, 1 + db.deliveries.reduce((a, d) => a + d.stops.length, 0));
+});

@@ -1,0 +1,188 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Pencil } from "lucide-react";
+import { balanceOf, byName, count, naira, orderTotal, paidOn, settle } from "@/lib/calc";
+import { formatDate, formatLong, today } from "@/lib/dates";
+import type { ParsedMessage } from "@/lib/parse";
+import { newId, upsert, useData } from "@/lib/store";
+import { CHANNELS, type Channel, type Order, type PaymentStatus } from "@/lib/types";
+import { useActions } from "./actions";
+import { PartyInput } from "./party";
+import { Badge, Button, DeleteButton, Dialog, Dot, Field, Input, MoneyInput, QtyInput, Rolling, Segmented, cx, icon } from "./ui";
+
+export const channelLabel = (c: Channel) => CHANNELS.find((x) => x.id === c)!.label;
+export const channelColor = (c: Channel) => `var(--ch-${c})`;
+export const itemsText = (o: Order) => o.items.map((i) => `${i.qty} ${i.name}`).join(", ");
+export function PaymentBadge({ order }: { order: Order }) {
+  if (order.payment === "paid") return <Badge tone="good">Paid</Badge>;
+  return paidOn(order) > 0 ? <Badge tone="accent">Part paid</Badge> : <Badge tone="warn">Pending</Badge>;
+}
+
+interface Line {
+  productId: string;
+  name: string;
+  qty: number;
+  unitPrice: number;
+  /** The user typed this price, so switching channel leaves it alone. */
+  own: boolean;
+}
+
+export function OrderForm({ order, from, onClose }: { order?: Order; from?: ParsedMessage & { message: string }; onClose: () => void }) {
+  const { products, customers, markets } = useData();
+  const { toast } = useActions();
+  // Everything typed lives here, so a save from someone else can never wipe it.
+  const [channel, setChannel] = useState<Channel>(order?.channel ?? from?.channel ?? "walk-in");
+  const [party, setParty] = useState(order ? (order.party === "Walk-in" ? "" : order.party) : (from?.party ?? ""));
+  const [partyId, setPartyId] = useState(order?.partyId ?? from?.partyId);
+  const [date, setDate] = useState(order?.date ?? today());
+  const [payment, setPayment] = useState<PaymentStatus>(order?.payment ?? (channel === "market" ? "pending" : "paid"));
+  const [ownPayment, setOwnPayment] = useState(Boolean(order));
+  const price = (id: string, c: Channel) => { const p = products.find((x) => x.id === id)!; return c === "market" ? p.wholesalePrice : p.retailPrice; };
+  const [lines, setLines] = useState<Line[]>(() =>
+    products.map((p) => {
+      const was = order?.items.find((i) => i.productId === p.id);
+      return { productId: p.id, name: p.name, qty: was?.qty ?? from?.items.find((i) => i.productId === p.id)?.qty ?? 0, unitPrice: was?.unitPrice ?? price(p.id, order?.channel ?? channel), own: Boolean(was) };
+    }),
+  );
+  const [touched, setTouched] = useState(Boolean(from));
+  const [errors, setErrors] = useState<{ party?: string; items?: string; date?: string }>({});
+  const total = orderTotal(lines);
+  const options = useMemo(() => byName<{ id: string; name: string; note?: string }>(channel === "market" ? markets.map((m) => ({ id: m.id, name: m.name, note: m.location })) : customers.map((c) => ({ id: c.id, name: c.name }))), [channel, markets, customers]);
+
+  const change = (c: Channel) => {
+    const crossed = (c === "market") !== (channel === "market");
+    setChannel(c);
+    setTouched(true);
+    if (crossed) { setPartyId(options.length && partyId ? undefined : partyId); if (partyId) setParty(""); }
+    setLines((l) => l.map((x) => (x.own ? x : { ...x, unitPrice: price(x.productId, c) })));
+    if (!ownPayment) setPayment(c === "market" ? "pending" : "paid");
+    setErrors({});
+  };
+  const edit = (i: number, patch: Partial<Line>) => { setTouched(true); setErrors((e) => ({ ...e, items: undefined })); setLines((l) => l.map((x, n) => (n === i ? { ...x, ...patch } : x))); };
+
+  const save = (close: () => void) => {
+    const items = lines.filter((l) => l.qty > 0).map(({ productId, name, qty, unitPrice }) => ({ productId, name, qty, unitPrice }));
+    const e: typeof errors = {};
+    if (channel === "market" && !party.trim()) e.party = "Choose or type the market this order is for";
+    if (!items.length) e.items = "Add at least one product with a quantity above zero";
+    if (!date) e.date = "Pick a date";
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    upsert("orders", {
+      id: order?.id ?? newId(),
+      createdAt: order?.createdAt ?? Date.now(),
+      channel, date, items, total,
+      party: party.trim() || (channel === "walk-in" ? "Walk-in" : "Direct customer"),
+      partyId,
+      ...settle(total, payment, order?.payments ?? [], today(), newId),
+    });
+    toast(order ? "Order updated" : `Order saved, ${naira(total)}`);
+    close();
+  };
+
+  return (
+    <Dialog title={order ? "Edit order" : "New order"} onClose={onClose} dirty={touched} className="md:!w-[560px]"
+      footer={(close) => (
+        <div className="flex items-center justify-between gap-4">
+          <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-2xl leading-8 tracking-[-0.02em]"><Rolling text={naira(total)} /></p></div>
+          <Button variant="primary" size="lg" onClick={() => save(close)}>{order ? "Save changes" : "Save order"}</Button>
+        </div>
+      )}>
+      {() => (
+        <div className="grid gap-5">
+          {from && (
+            <div className="rounded-2xl bg-sunken p-4">
+              <p className="font-medium">{from.items.length ? "Check this before you save" : "No products found in that message"}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-ink-2">{from.message}</p>
+            </div>
+          )}
+          <Segmented full label="Channel" value={channel} onChange={change} options={CHANNELS} />
+          <div className="grid gap-4 sm:grid-cols-[1fr_168px]">
+            <Field label={channel === "market" ? "Market" : "Customer"} optional={channel !== "market"} error={errors.party}>
+              {(p) => <PartyInput {...p} value={party} options={options} placeholder={channel === "market" ? "Choose or type a market" : channel === "walk-in" ? "Walk-in" : "Choose or type a name"} onChange={(n, id) => { setParty(n); setPartyId(id); setTouched(true); setErrors((e) => ({ ...e, party: undefined })); }} />}
+            </Field>
+            <Field label="Date" error={errors.date}>{(p) => <Input {...p} type="date" value={date} max={today()} onChange={(e) => { setDate(e.target.value); setTouched(true); }} />}</Field>
+          </div>
+          <fieldset>
+            <legend className="mb-1.5 text-[13px] font-medium">Products</legend>
+            <ul className="divide-y divide-line rounded-2xl border border-line">
+              {lines.map((l, i) => (
+                <li key={l.productId} className="grid grid-cols-[1fr_132px] items-center gap-x-3 gap-y-2 p-3 sm:grid-cols-[1fr_112px_132px]">
+                  <div className="min-w-0"><p className="font-medium">{l.name}</p><p className="fig text-[13px] text-ink-3">{l.qty ? naira(l.qty * l.unitPrice) : `${naira(l.unitPrice)} ${channel === "market" ? "wholesale" : "retail"}`}</p></div>
+                  {/* On a phone the price only takes up room once the product is on the order. */}
+                  <div className={cx("max-sm:order-1 max-sm:col-span-2 max-sm:grid-cols-[1fr_132px] max-sm:items-center max-sm:gap-3", l.qty ? "max-sm:grid" : "max-sm:hidden")}>
+                    <span className="text-[13px] text-ink-3 sm:hidden">Price each</span>
+                    <MoneyInput aria-label={`${l.name} unit price`} value={l.unitPrice} onChange={(n) => edit(i, { unitPrice: n, own: true })} />
+                  </div>
+                  <QtyInput label={l.name} value={l.qty} onChange={(n) => edit(i, { qty: n })} />
+                </li>
+              ))}
+            </ul>
+            {errors.items && <p role="alert" className="mt-1.5 text-[13px] text-bad">{errors.items}</p>}
+          </fieldset>
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium">Payment</p>
+            <Segmented full label="Payment" value={payment} onChange={(v) => { setPayment(v); setOwnPayment(true); setTouched(true); }} options={[{ id: "paid", label: "Paid" }, { id: "pending", label: "Pending" }]} />
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
+  const o = useData().orders.find((x) => x.id === id);
+  const { open, askDelete, toast } = useActions();
+  const owed = o ? balanceOf(o) : 0;
+  const [typed, setTyped] = useState<number | null>(null);
+  const [error, setError] = useState<string>();
+  if (!o) return null;
+  const amount = typed ?? owed;
+  const record = () => {
+    if (amount < 1) return setError("Enter an amount above zero");
+    if (amount > owed) return setError(`Only ${naira(owed)} is still owed`);
+    upsert("orders", { ...o, payment: amount === owed ? "paid" : "pending", payments: [...o.payments, { id: newId(), amount, date: today() }] });
+    toast(amount === owed ? "Order paid in full" : `${naira(amount)} recorded, ${naira(owed - amount)} still owed`);
+    setTyped(null);
+    setError(undefined);
+  };
+  return (
+    <Dialog title={o.party} note={<span className="flex items-center gap-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)} order, {formatLong(o.date)}</span>} onClose={onClose}
+      footer={(close) => (
+        <div className="flex items-center justify-between">
+          <DeleteButton label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${naira(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" }); }} />
+          <Button onClick={() => open({ t: "order", order: o })}><Pencil {...icon} />Edit order</Button>
+        </div>
+      )}>
+      {() => (
+        <div className="grid gap-6">
+          <div className="flex items-end justify-between gap-3">
+            <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-[40px] leading-[48px] tracking-[-0.03em]">{naira(o.total)}</p></div>
+            <PaymentBadge order={o} />
+          </div>
+          <table className="w-full">
+            <thead className="text-left text-[13px] text-ink-3"><tr><th className="pb-2 font-normal">Product</th><th className="pb-2 text-right font-normal">Qty</th><th className="pb-2 text-right font-normal">Price</th><th className="pb-2 text-right font-normal">Amount</th></tr></thead>
+            <tbody className="fig divide-y divide-line border-y border-line">
+              {o.items.map((i) => <tr key={i.productId}><td className="py-3 font-sans">{i.name}</td><td className="text-right">{i.qty}</td><td className="text-right text-ink-3">{naira(i.unitPrice)}</td><td className="text-right">{naira(i.qty * i.unitPrice)}</td></tr>)}
+            </tbody>
+          </table>
+          {o.payment === "pending" && (
+            <div className="rounded-2xl bg-sunken p-4">
+              <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">Record a payment</p><p className="fig text-ink-2">{naira(owed)} owed</p></div>
+              <Field label="Amount received" error={error}>{(p) => <MoneyInput {...p} value={amount} onChange={(n) => { setTyped(n); setError(undefined); }} />}</Field>
+              <Button variant="primary" className="mt-3 w-full" onClick={record}>{amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
+            </div>
+          )}
+          {o.payments.length > 0 && (
+            <div>
+              <h3 className="mb-1 text-sm">Payments</h3>
+              <ul className="divide-y divide-line">{o.payments.map((p) => <li key={p.id} className="flex justify-between py-2.5"><span className="text-ink-2">{formatDate(p.date)}</span><span className="fig">{naira(p.amount)}</span></li>)}</ul>
+            </div>
+          )}
+          <p className="text-[13px] text-ink-3">{count(o.items.reduce((n, i) => n + i.qty, 0), "unit")} in this order</p>
+        </div>
+      )}
+    </Dialog>
+  );
+}
