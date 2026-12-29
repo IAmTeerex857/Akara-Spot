@@ -3,7 +3,7 @@ import { Arcs } from "@/components/ui";
 import { Logo } from "@/components/logo";
 import { LoginForm } from "./form";
 
-export const metadata: Metadata = { title: "Sign in" };
+export const metadata: Metadata = { title: "Sign in", description: "Sign in to manage orders, deliveries and money for Akara Spot." };
 
 export default function Page() {
   return (

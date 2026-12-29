@@ -6,9 +6,20 @@ import "./globals.css";
 
 const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter", display: "swap" });
 
+const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+const title = "Akara Spot admin";
+const description = "Log orders from WhatsApp, walk-ins and markets, track every delivery run, and see revenue, expenses and what markets still owe Akara Spot.";
+
 export const metadata: Metadata = {
-  title: { default: "Akara Spot admin", template: "%s · Akara Spot" },
-  description: "Orders, deliveries and accounts for Akara Spot",
+  metadataBase: new URL(host ? `https://${host}` : "http://localhost:3000"),
+  title: { default: title, template: "%s · Akara Spot" },
+  description,
+  applicationName: "Akara Spot",
+  openGraph: { type: "website", siteName: "Akara Spot", title, description, url: "/", locale: "en_NG" },
+  twitter: { card: "summary_large_image", title, description },
+  appleWebApp: { capable: true, title: "Akara Spot", statusBarStyle: "default" },
+  formatDetection: { telephone: false },
+  // A private admin: links still show a preview, but search engines leave it out.
   robots: { index: false, follow: false },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f2f1f0" }, { media: "(prefers-color-scheme: dark)", color: "#131110" }] };
