@@ -4,7 +4,8 @@ import { Liquid } from "liquid-gooey";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { Banknote, House, LogOut, Menu, MessageSquareText, Moon, Plus, ReceiptText, Route as RouteIcon, Search, Sun, Truck } from "lucide-react";
+import { Banknote, House, LogOut, Menu, Moon, Plus, ReceiptText, Route as RouteIcon, Search, Sun, Truck } from "lucide-react";
+import { WhatsAppIcon } from "./whatsapp-icon";
 import { signOut } from "@/app/login/actions";
 import { useInstantPages } from "@/lib/instant";
 import { MeContext, homeOf, isOffice, mayOpen, useMe } from "@/lib/me";
@@ -221,7 +222,7 @@ function SpeedDial() {
   const go = (f: () => void) => () => { setOn(false); f(); };
   const items = [
     { label: "New order", icon: ReceiptText, run: () => open({ t: "order" }) },
-    { label: "Paste WhatsApp", icon: MessageSquareText, run: () => open({ t: "quick" }) },
+    { label: "Paste WhatsApp", icon: WhatsAppIcon, run: () => open({ t: "quick" }) },
     { label: "Log a run", icon: Truck, run: () => router.push("/deliveries/new") },
     { label: "Add expense", icon: Banknote, run: () => open({ t: "expense" }) },
   ];

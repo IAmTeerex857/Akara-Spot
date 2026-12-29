@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, MessageSquareText, Pencil, Plus } from "lucide-react";
+import { Download, Pencil, Plus } from "lucide-react";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { useActions } from "@/components/actions";
 import { PaymentBadge, channelColor, channelLabel, itemsText } from "@/components/orders";
 import { Button, Card, DeleteButton, Dot, EmptyState, IconButton, PageHeader, Pager, SearchInput, Segmented, icon, usePage } from "@/components/ui";
@@ -32,7 +33,7 @@ export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
     <>
       <PageHeader title="Orders" note={`${count(list.length, "order")}${money ? ` worth ${naira(sum(list.map((o) => o.total)))}` : ""}${owing ? `, ${naira(owing)} still owed` : ""}`}>
         <Button onClick={() => download(`akara-orders-${today()}.csv`, ordersCSV(db, list))} disabled={!list.length}><Download {...icon} />Export CSV</Button>
-        <Button onClick={() => open({ t: "quick" })} className="max-md:hidden"><MessageSquareText {...icon} />Add from WhatsApp</Button>
+        <Button onClick={() => open({ t: "quick" })} className="max-md:hidden"><WhatsAppIcon {...icon} />Add from WhatsApp</Button>
         <Button variant="primary" onClick={() => open({ t: "order" })}><Plus {...icon} />New order</Button>
       </PageHeader>
       <Card>

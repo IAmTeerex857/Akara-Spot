@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { Banknote, type LucideIcon, MessageSquareText, Plus, ReceiptText, Search, Store, Truck, Users } from "lucide-react";
+import { type ComponentType, useMemo, useState } from "react";
+import { Banknote, type LucideProps, Plus, ReceiptText, Search, Store, Truck, Users } from "lucide-react";
+import { WhatsAppIcon } from "./whatsapp-icon";
 import { balanceOf, byName, naira, newestFirst, sum } from "@/lib/calc";
 import { formatDate } from "@/lib/dates";
 import { useData } from "@/lib/store";
@@ -11,7 +12,7 @@ import { itemsText } from "./orders";
 import { ALL } from "./nav";
 import { Dialog, cx, icon } from "./ui";
 
-interface Hit { key: string; label: string; note?: string; group: string; icon: LucideIcon; run: () => void }
+interface Hit { key: string; label: string; note?: string; group: string; icon: ComponentType<LucideProps>; run: () => void }
 
 export function CommandMenu({ onClose }: { onClose: () => void }) {
   const db = useData();
@@ -25,7 +26,7 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
     const has = (...t: string[]) => t.some((x) => x.toLowerCase().includes(s));
     const actions: Hit[] = [
       { key: "a1", group: "Add", label: "New order", icon: Plus, run: () => open({ t: "order" }) },
-      { key: "a2", group: "Add", label: "Add from WhatsApp", icon: MessageSquareText, run: () => open({ t: "quick" }) },
+      { key: "a2", group: "Add", label: "Add from WhatsApp", icon: WhatsAppIcon, run: () => open({ t: "quick" }) },
       { key: "a3", group: "Add", label: "Log a delivery run", icon: Truck, run: go("/deliveries/new") },
       { key: "a4", group: "Add", label: "Add expense", icon: Banknote, run: () => open({ t: "expense" }) },
     ];
