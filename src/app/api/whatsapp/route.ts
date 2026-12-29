@@ -26,13 +26,20 @@ export async function POST(request: Request) {
   const secret = process.env.WHATSAPP_APP_SECRET;
   if (!secret) return new Response("Not set up", { status: 503 });
   const raw = Buffer.from(await request.arrayBuffer());
-  if (!signed(raw, request.headers.get("x-hub-signature-256"), secret)) return new Response("Not allowed", { status: 401 });
+  if (!signed(raw, request.headers.get("x-hub-signature-256"), secret)) {
+    // Only when it claims to come from Meta, so strangers cannot fill the table.
+    if (request.headers.get("user-agent")?.startsWith("facebook")) after(() => note("bad signature"));
+    return new Response("Not allowed", { status: 401 });
+  }
   let body: unknown;
   try { body = JSON.parse(raw.toString("utf8")); } catch { return new Response("Not JSON", { status: 400 }); }
 
   const db = adminClient();
   const latest = new Map<string, string>();
-  for (const m of incoming(body, process.env.WHATSAPP_PHONE_NUMBER_ID)) {
+  // The signature already proves this is for our app, which has one number. Meta uses more than one id for it.
+  const messages = incoming(body);
+  after(() => note(messages.length ? "messages" : "nothing to store", describe(body)));
+  for (const m of messages) {
     const { data, error } = await db.rpc("receive_whatsapp", { p_id: m.id, p_sender: m.sender, p_phone: m.phone, p_name: m.name, p_kind: m.kind, p_text: m.text, p_at: m.at });
     if (error) {
       // The reason only. Never the customer's message.
@@ -90,4 +97,21 @@ async function tellOwners(id: string) {
   const sent = await Promise.all((owners.data ?? []).map((o) => send(o.email, email, { once: `whatsapp-${id}-${o.id}` })));
   // Nobody heard about it, so the next message from this person tries again.
   if (!sent.some(Boolean)) await db.from("requests").update({ notified_at: null }).eq("id", id);
+}
+
+/** Which number and what sort of things were in a delivery. Never names, phone numbers or text. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function describe(body: any) {
+  try {
+    const changes = (body.entry ?? []).flatMap((e: any) => e.changes ?? []); // eslint-disable-line @typescript-eslint/no-explicit-any
+    return {
+      number_id: String(changes[0]?.value?.metadata?.phone_number_id ?? "").slice(0, 40) || null,
+      detail: changes.map((c: any) => `${c.field}: ${Object.keys(c.value ?? {}).join(",")} [${(c.value?.messages ?? []).map((m: any) => m?.type).join(",")}]`).join("; ").slice(0, 500), // eslint-disable-line @typescript-eslint/no-explicit-any
+    };
+  } catch { return { number_id: null, detail: "not the usual shape" }; }
+}
+async function note(result: string, more: { number_id?: string | null; detail?: string } = {}) {
+  const db = adminClient();
+  await db.from("webhook_checks").insert({ result, ...more });
+  await db.from("webhook_checks").delete().lt("at", new Date(Date.now() - 7 * 864e5).toISOString());
 }
