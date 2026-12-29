@@ -1,32 +1,37 @@
-import { type Rates, isRates } from "@/lib/money";
+import { type Rates, readRates } from "@/lib/money";
 
-/* Free exchange rates, no key needed. The proxy only lets signed-in people reach this. */
+/* What money really changes hands for, not central bank rates. Both sources are free and need no key. The proxy only lets signed-in people reach this. */
 
-const get = async (url: string) => {
-  const res = await fetch(url, { signal: AbortSignal.timeout(6000), next: { revalidate: 3600 } });
+const get = async (url: string, seconds: number) => {
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000), next: { revalidate: seconds } });
   if (!res.ok) throw new Error(`Status ${res.status}`);
   return res.json();
 };
-/** Rates published by central banks. */
-async function banks(): Promise<Rates> {
-  const list: { date: string; quote: string; rate: number }[] = await get("https://api.frankfurter.dev/v2/rates?base=TRY&quotes=USD,GBP,NGN");
-  const of = (q: string) => list.find((r) => r.quote === q)?.rate ?? NaN;
-  return { date: list.map((r) => r.date).sort()[0], USD: of("USD"), GBP: of("GBP"), NGN: of("NGN") };
+/** Open market prices in lira, updated through the day. Halfway between buying and selling. Times are Turkish. */
+async function lira() {
+  const { meta, data } = await get("https://finans.truncgil.com/api/v1/rates", 300);
+  const mid = (id: string) => (data[id].buying + data[id].selling) / 2;
+  return { usd: mid("USD"), gbp: mid("GBP"), at: new Date(`${meta.updated_at.replace(" ", "T")}+03:00`).toISOString() };
 }
-/** A second source, for when the first is down. */
-async function spare(): Promise<Rates> {
-  const { date, try: r } = await get("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/try.min.json");
-  return { date, USD: r.usd, GBP: r.gbp, NGN: r.ngn };
+/** The parallel market: naira for one dollar on the street. */
+async function street() {
+  const { parallel, official, updated } = await get("https://tradenaira.com/wp-json/tn/v1/rates", 900);
+  // A street price far from the official one is a typing mistake at the source.
+  if (!(parallel.USD > official.USD / 2 && parallel.USD < official.USD * 3)) throw new Error("That street rate cannot be right");
+  return { usd: parallel.USD as number, at: new Date(updated).toISOString() };
 }
 
 export async function GET() {
-  for (const source of [banks, spare]) {
-    try {
-      const rates = await source();
-      if (isRates(rates)) return Response.json(rates, { headers: { "Cache-Control": "private, no-store" } });
-    } catch (e) {
-      console.error(`rates, ${source.name}:`, e instanceof Error ? e.message : "unknown error");
-    }
+  const [l, s] = await Promise.allSettled([lira(), street()]);
+  for (const r of [l, s]) if (r.status === "rejected") console.error("rates:", r.reason instanceof Error ? r.reason.message : "unknown error");
+  const rates: Rates = {};
+  if (l.status === "fulfilled") {
+    const { usd, gbp, at } = l.value;
+    rates.USD = { rate: 1 / usd, at };
+    rates.GBP = { rate: 1 / gbp, at };
+    // Lira to naira goes through the dollar, and is only as recent as the older of the two prices.
+    if (s.status === "fulfilled") rates.NGN = { rate: s.value.usd / usd, at: s.value.at < at ? s.value.at : at };
   }
-  return Response.json({ error: "Could not get exchange rates" }, { status: 502 });
+  const good = readRates(rates);
+  return Response.json(good, { status: Object.keys(good).length ? 200 : 502, headers: { "Cache-Control": "private, no-store" } });
 }

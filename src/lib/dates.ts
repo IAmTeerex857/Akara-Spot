@@ -1,7 +1,7 @@
 import type { Period } from "./types.ts";
 
-/** One business time zone, so every user sees the same day. */
-export const BUSINESS_TZ = "Africa/Lagos";
+/** One business time zone, so every user sees the same day. This one is Northern Cyprus, as in the database. */
+export const BUSINESS_TZ = "Asia/Famagusta";
 
 export function today(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);

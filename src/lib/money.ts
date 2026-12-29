@@ -10,13 +10,20 @@ export const CURRENCIES: { id: Currency; symbol: string; name: string; places: 0
 export const currency = (id: Currency) => CURRENCIES.find((c) => c.id === id)!;
 export const isCurrency = (v: unknown): v is Currency => CURRENCIES.some((c) => c.id === v);
 
-/** What one lira buys, and the day that was published. */
-export interface Rates { date: string; USD: number; GBP: number; NGN: number }
-export function isRates(v: unknown): v is Rates {
-  const r = v as Rates | null;
-  return !!r && typeof r.date === "string" && [r.USD, r.GBP, r.NGN].every((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
+/** What one lira buys, and when that price was taken. */
+export interface Quote { rate: number; at: string }
+/** Any of these may be missing when its source is down. */
+export type Rates = Partial<Record<Exclude<Currency, "TRY">, Quote>>;
+export function readRates(v: unknown): Rates {
+  const out: Rates = {};
+  for (const id of ["USD", "GBP", "NGN"] as const) {
+    const q = (v as Rates | null)?.[id];
+    if (q && Number.isFinite(q.rate) && q.rate > 0 && !Number.isNaN(Date.parse(q.at))) out[id] = { rate: q.rate, at: q.at };
+  }
+  return out;
 }
-export const convert = (lira: number, to: Currency, rates?: Rates) => (to === "TRY" ? lira : lira * rates![to]);
+/** Undefined when there is no price for that currency. */
+export const rateOf = (id: Currency, rates: Rates) => (id === "TRY" ? 1 : rates[id]?.rate);
 
 /** Writes an amount that is already in that currency. */
 export function format(n: number, id: Currency = "TRY") {

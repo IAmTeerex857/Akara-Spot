@@ -47,8 +47,7 @@ interface ApiError { message: string; code?: string }
 const offline = (e: ApiError) => !navigator.onLine || /failed to fetch|networkerror|load failed|fetch failed|aborted|timed? ?out/i.test(e.message);
 function explain(e: ApiError): string {
   if (offline(e)) return "No connection. Check your signal, then try again";
-  // The database still says naira in two of its messages. Every amount it holds is lira.
-  if (e.code === "22023") return e.message.replace("₦", "₺").replace("naira", "lira");
+  if (e.code === "22023") return e.message;
   if (e.code === "42501") return /^(Only|You)/.test(e.message) ? e.message : "Your login does not allow that";
   if (e.code === "PGRST301" || /jwt/i.test(e.message)) return "Your session ended. Sign in again";
   return "That did not save. Try again";

@@ -6,7 +6,7 @@ import { addDays, inPeriod, today } from "../src/lib/dates.ts";
 import { PRODUCTS, seed } from "./fixtures/sample.ts";
 import { welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
 import { render } from "../src/lib/email/template.ts";
-import { compact, convert, format, isRates } from "../src/lib/money.ts";
+import { compact, format, rateOf, readRates } from "../src/lib/money.ts";
 import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
 
 const db = seed("2026-12-29");
@@ -43,7 +43,8 @@ test("periods", () => {
   assert.ok(inPeriod("2026-12-23", "week", now) && !inPeriod("2026-12-22", "week", now));
   assert.ok(inPeriod("2026-12-01", "month", now) && !inPeriod("2026-11-30", "month", now));
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
-  assert.equal(today(new Date("2026-12-29T23:30:00Z")), "2026-12-30");
+  // Midnight in Cyprus is 22:00 UTC in winter and 21:00 in summer.
+  assert.deepEqual(["2026-12-29T21:59:00Z", "2026-12-29T22:01:00Z", "2026-07-01T21:01:00Z"].map((t) => today(new Date(t))), ["2026-12-29", "2026-12-30", "2026-07-02"]);
   const t = performance(db.deliveries, "today", now);
   assert.equal(t.units, t.drivers.reduce((a, d) => a + d.units, 0));
   assert.ok(performance(db.deliveries, "all", now).runs > t.runs);
@@ -92,11 +93,12 @@ test("names cannot add code or extra lines to an email", () => {
   assert.ok(!m.html.includes("<img/src=x>") && !m.subject.includes("\n"));
 });
 test("amounts are kept in lira and shown in four currencies", () => {
-  const rates = { date: "2026-12-29", USD: 0.019361, GBP: 0.015145, NGN: 27.136 };
-  const show = (n: number, c: "TRY" | "USD" | "GBP" | "NGN") => format(convert(n, c, rates), c);
-  assert.deepEqual([show(5190, "TRY"), show(5190, "USD"), show(5190, "GBP"), show(5190, "NGN")], ["₺5,190", "$100.48", "£78.60", "₦140,836"]);
-  assert.equal(format(convert(5190, "TRY")), "₺5,190");
+  const at = "2026-12-29T18:09:01.000Z";
+  const rates = readRates({ USD: { rate: 1 / 51.675, at }, GBP: { rate: 0, at }, NGN: { rate: 29, at }, EUR: { rate: 1, at } });
+  assert.deepEqual(Object.keys(rates), ["USD", "NGN"]);
+  assert.deepEqual([rateOf("TRY", {}), rateOf("GBP", rates), rateOf("NGN", rates)], [1, undefined, 29]);
+  assert.deepEqual([format(5190), format(5190 * rateOf("USD", rates)!, "USD"), format(5190 * 29, "NGN")], ["₺5,190", "$100.44", "₦150,510"]);
+  assert.deepEqual(readRates(null), {});
   assert.deepEqual([format(-0.001, "USD"), format(-12.5, "USD"), format(-0.2)], ["$0.00", "-$12.50", "₺0"]);
   assert.deepEqual([compact(1500), compact(2000), compact(500), compact(999_960), compact(0.5, "USD"), compact(20, "USD")], ["₺1.5k", "₺2k", "₺500", "₺1m", "$0.50", "$20"]);
-  assert.ok(isRates(rates) && !isRates({ ...rates, NGN: 0 }) && !isRates({ ...rates, USD: "1" }) && !isRates(null));
 });
