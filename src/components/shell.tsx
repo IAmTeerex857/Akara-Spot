@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { Banknote, House, LogOut, Menu, MessageSquareText, Moon, Plus, ReceiptText, Route as RouteIcon, Search, Sun, Truck } from "lucide-react";
 import { signOut } from "@/app/login/actions";
+import { useInstantPages } from "@/lib/instant";
 import { MeContext, homeOf, isOffice, mayOpen, useMe } from "@/lib/me";
 import { DataContext, load, start, useData, useStore } from "@/lib/store";
 import { type Me, ROLES } from "@/lib/types";
@@ -45,6 +46,7 @@ function Frame({ children }: { children: ReactNode }) {
   const office = isOffice(me);
   const allowed = mayOpen(me, path);
   const { open } = useActions();
+  useInstantPages(me, path);
   useEffect(() => { if (!allowed) router.replace(homeOf(me)); }, [allowed, me, router]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -62,7 +64,7 @@ function Frame({ children }: { children: ReactNode }) {
       <a href="#main" className="fixed left-4 top-4 z-50 -translate-y-20 rounded-xl bg-iron px-4 py-3 text-on-iron focus:translate-y-0">Skip to content</a>
       <Sidebar path={path} />
       <header className="flex items-center justify-between px-4 pt-4 md:px-8 lg:hidden">
-        <Link href="/" aria-label="Akara Spot, dashboard"><Logo className="h-12 text-accent-ink" /></Link>
+        <Link href="/" prefetch aria-label="Akara Spot, dashboard"><Logo className="h-12 text-accent-ink" /></Link>
         {office && <IconButton label="Search" onClick={() => open({ t: "command" })} className="rounded-full border border-line bg-surface md:size-11 md:rounded-full"><Search {...icon} size={18} /></IconButton>}
       </header>
       <main id="main" key={path} className="page-in mx-auto w-full min-w-0 max-w-[1440px] px-4 pb-32 pt-5 md:px-8 lg:pb-10 lg:pt-8">{children}</main>
@@ -73,7 +75,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 function NavLink({ href, label, icon: I, active, count, onClick }: { href: string; label: string; icon: typeof House; active: boolean; count?: number; onClick?: () => void }) {
   return (
-    <Link href={href} onClick={onClick} aria-current={active ? "page" : undefined} className={cx("press flex h-11 items-center gap-3 rounded-xl px-3 font-medium lg:h-9", active ? "bg-iron text-on-iron" : "text-ink-2 hover:bg-line hover:text-ink")}>
+    <Link href={href} prefetch onClick={onClick} aria-current={active ? "page" : undefined} className={cx("press flex h-11 items-center gap-3 rounded-xl px-3 font-medium lg:h-9", active ? "bg-iron text-on-iron" : "text-ink-2 hover:bg-line hover:text-ink")}>
       <I {...icon} size={18} />
       <span className="flex-1">{label}</span>
       {!!count && <span className={cx("fig text-xs", active ? "text-on-iron/70" : "text-ink-3")}>{count}</span>}
@@ -101,7 +103,7 @@ function Sidebar({ path }: { path: string }) {
   const { open } = useActions();
   return (
     <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto px-4 pb-4 pt-6 lg:flex">
-      <Link href="/" aria-label="Akara Spot, dashboard" className="w-fit rounded-lg px-3"><Logo className="h-[72px] text-accent-ink" /></Link>
+      <Link href="/" prefetch aria-label="Akara Spot, dashboard" className="w-fit rounded-lg px-3"><Logo className="h-[72px] text-accent-ink" /></Link>
       {office && <button type="button" onClick={() => open({ t: "command" })} className="press flex h-10 items-center gap-2.5 rounded-xl border border-line bg-surface px-3 text-ink-3 hover:border-line-strong">
         <Search {...icon} /><span className="flex-1 text-left">Search</span><kbd className="rounded-md bg-sunken px-1.5 font-sans text-xs">⌘K</kbd>
       </button>}
@@ -173,11 +175,11 @@ function MobileBar({ path }: { path: string }) {
       <nav aria-label="Main" className="pointer-events-auto flex gap-1 rounded-full border border-line bg-surface p-1.5 shadow-pop">
         {TABS.map(({ href, label, icon: I }) => {
           const on = isActive(href, path);
-          return <Link key={href} href={href} aria-label={label} aria-current={on ? "page" : undefined} className={cx("press flex h-12 items-center justify-center gap-2 rounded-full font-medium", on ? "bg-accent-soft px-4 text-accent-ink" : "w-12 text-ink-2")}><I {...icon} size={20} />{on && label}</Link>;
+          return <Link key={href} href={href} prefetch aria-label={label} aria-current={on ? "page" : undefined} className={cx("press flex h-12 items-center justify-center gap-2 rounded-full font-medium", on ? "bg-accent-soft px-4 text-accent-ink" : "w-12 text-ink-2")}><I {...icon} size={20} />{on && label}</Link>;
         })}
         <button type="button" aria-label="More pages" onClick={() => setMore(true)} className={cx("press flex h-12 items-center justify-center gap-2 rounded-full font-medium", inMore ? "bg-accent-soft px-4 text-accent-ink" : "w-12 text-ink-2")}><Menu {...icon} size={20} />{inMore && "More"}</button>
       </nav>
-      {path !== "/deliveries/new" && (isOffice(me) ? <SpeedDial /> : <Link href="/deliveries/new" aria-label="Log a run" className="press pointer-events-auto grid size-[60px] place-items-center rounded-full bg-accent text-white"><Plus {...icon} size={24} /></Link>)}
+      {path !== "/deliveries/new" && (isOffice(me) ? <SpeedDial /> : <Link href="/deliveries/new" prefetch aria-label="Log a run" className="press pointer-events-auto grid size-[60px] place-items-center rounded-full bg-accent text-white"><Plus {...icon} size={24} /></Link>)}
       {more && (
         <Dialog title="Akara Spot" onClose={() => setMore(false)} className="pointer-events-auto">
           {(close) => (
