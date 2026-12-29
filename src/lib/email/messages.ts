@@ -77,3 +77,24 @@ export function whoOwes(debts: Debt[], site: string): Email {
     why: "You get this every Monday morning because you are an owner. Nothing is sent when nobody owes.",
   };
 }
+
+/** To each owner, when an order comes in on WhatsApp. Nothing is confirmed to the customer until someone approves it. */
+export function orderWaiting(v: { name: string; items: { name: string; qty: number; amount: number }[]; missed: string[]; site: string }): Email {
+  const total = lira(sum(v.items.map((i) => i.amount)));
+  const units = count(sum(v.items.map((i) => i.qty)), "item");
+  const who = oneLine(v.name) || "A customer";
+  return {
+    subject: `New WhatsApp order from ${who}, ${total}`,
+    preview: `${v.items.map((i) => `${i.qty} ${i.name}`).join(", ")}`,
+    title: "A new order is waiting.",
+    subtitle: "Check it, then approve it.",
+    lead: `${who} sent an order on WhatsApp. It is not in your orders until you or your staff check and save it.`,
+    button: { label: "Check the order", href: `${v.site}/whatsapp` },
+    section: {
+      title: "What they asked for", facts: [{ value: total, label: "total at today's prices" }, { value: units, label: "in this order" }],
+      lines: v.items.map((i) => ({ name: i.name, note: `Quantity ${i.qty}`, value: lira(i.amount) })),
+      after: v.missed.length ? `Also asked for, but not on your menu or not clear: ${v.missed.map(oneLine).join(", ")}.` : undefined,
+    },
+    why: "You get this for every WhatsApp order because you are an owner.",
+  };
+}

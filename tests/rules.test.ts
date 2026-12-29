@@ -4,7 +4,7 @@ import { balanceOf, figures, orderTotal, performance, summarizeStops, whoOwes } 
 import { matchParty, parseMessage } from "../src/lib/parse.ts";
 import { addDays, inPeriod, today } from "../src/lib/dates.ts";
 import { PRODUCTS, seed } from "./fixtures/sample.ts";
-import { welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
+import { orderWaiting, welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
 import { render } from "../src/lib/email/template.ts";
 import { compact, format, rateOf, readRates } from "../src/lib/money.ts";
 import { draftOf, messageText } from "../src/lib/requests.ts";
@@ -133,4 +133,10 @@ test("a request becomes a draft order for the right person", () => {
   assert.equal(messageText(r), "2 bread\nVoice note");
   assert.deepEqual([draftOf(r, known).partyId, draftOf(r, known).channel, draftOf(r, known).items], [db.markets[0].id, "market", [{ productId: "agege", qty: 2 }]]);
   assert.equal(draftOf({ ...r, phone: "" }, known).party, "Ada");
+});
+test("the owner's email about a WhatsApp order", () => {
+  const e = render(orderWaiting({ name: "Ada <b>\nBcc: x@y.z", items: [{ name: "Agege Bread", qty: 3, amount: 420 }, { name: "Fish Roll", qty: 5, amount: 2000 }], missed: ["small chops"], site: "https://x.test" }), "https://x.test");
+  assert.equal(e.subject, "New WhatsApp order from Ada <b> Bcc: x@y.z, ₺2,420");
+  assert.ok(e.html.includes("https://x.test/whatsapp") && e.html.includes("small chops") && !e.html.includes("<b>"));
+  assert.ok(e.text.includes("Agege Bread: ₺420 (Quantity 3)"));
 });
