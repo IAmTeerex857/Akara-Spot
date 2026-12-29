@@ -5,8 +5,8 @@ import { SUPABASE_KEY, SUPABASE_URL, configured } from "@/lib/supabase/config";
 /** Every page needs a signed-in person, apart from the ones for getting signed in. The weekly email, WhatsApp and Bachs check their own secrets. What each role may see is decided by the app layout and the database. */
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  // Someone may open their password link while another login is active on the device.
-  if (path === "/set-password") return NextResponse.next({ request });
+  // Anyone may read the privacy policy, and someone may open their password link while another login is active on the device.
+  if (path === "/set-password" || path === "/privacy") return NextResponse.next({ request });
   const guest = path === "/login" || path === "/forgot";
   let response = NextResponse.next({ request });
   let signedIn = false;
