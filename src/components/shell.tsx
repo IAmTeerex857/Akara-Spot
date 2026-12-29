@@ -9,6 +9,7 @@ import { signOut } from "@/app/login/actions";
 import { useInstantPages } from "@/lib/instant";
 import { MeContext, homeOf, isOffice, mayOpen, useMe } from "@/lib/me";
 import { DataContext, load, start, useData, useStore } from "@/lib/store";
+import { BUSINESS_TZ, formatDate, today } from "@/lib/dates";
 import { type Me, ROLES } from "@/lib/types";
 import { ActionsProvider, useActions } from "./actions";
 import { Logo, Mark } from "./logo";
@@ -17,7 +18,8 @@ import { Button, Dialog, IconButton, Skeleton, cx, icon } from "./ui";
 
 export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const { db, failed } = useStore();
-  useEffect(() => start(me.id), [me.id]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => start(me), [me.id, me.role]);
   if (!db) return failed ? <Unreachable /> : <Loading />;
   return (
     <MeContext.Provider value={me}>
@@ -67,8 +69,24 @@ function Frame({ children }: { children: ReactNode }) {
         <Link href="/" prefetch aria-label="Akara Spot, dashboard"><Logo className="h-12 text-accent-ink" /></Link>
         {office && <IconButton label="Search" onClick={() => open({ t: "command" })} className="rounded-full border border-line bg-surface md:size-11 md:rounded-full"><Search {...icon} size={18} /></IconButton>}
       </header>
-      <main id="main" key={path} className="page-in mx-auto w-full min-w-0 max-w-[1440px] px-4 pb-32 pt-5 md:px-8 lg:pb-10 lg:pt-8">{children}</main>
+      <main id="main" key={path} className="page-in mx-auto w-full min-w-0 max-w-[1440px] px-4 pb-32 pt-5 md:px-8 lg:pb-10 lg:pt-8"><SavedCopy />{children}</main>
       <MobileBar path={path} />
+    </div>
+  );
+}
+
+/** Says so when the records on screen are the copy from last time. Quiet unless fresh ones are slow or cannot be reached. */
+function SavedCopy() {
+  const { fresh, failed, savedAt } = useStore();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 1500); return () => clearTimeout(t); }, []);
+  if (fresh || !savedAt || !(slow || failed)) return null;
+  const at = new Date(savedAt);
+  const time = at.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", timeZone: BUSINESS_TZ });
+  return (
+    <div role="status" className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-warn-soft px-4 py-2 text-warn">
+      <span>{failed ? "Could not get the latest records." : "Getting the latest records."} These are from {formatDate(today(at)).replace(/^[TY]/, (c) => c.toLowerCase())}, {time}</span>
+      {failed && <Button size="sm" onClick={() => void load()}>Try again</Button>}
     </div>
   );
 }

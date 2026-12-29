@@ -15,6 +15,22 @@ export const paidOn = (o: Pick<Order, "payments">) => sum(o.payments.map((p) => 
 export const balanceOf = (o: Pick<Order, "payment" | "total" | "payments">) =>
   o.payment === "paid" ? 0 : Math.max(0, o.total - paidOn(o));
 
+/** Everyone with something unpaid, biggest debt first. A saved customer or market is one line however its name was typed. */
+export interface Debt { party: string; owed: number; orders: number; days: number }
+export function whoOwes(orders: Pick<Order, "partyId" | "party" | "date" | "payment" | "total" | "payments">[], now: string): Debt[] {
+  const by = new Map<string, Debt>();
+  for (const o of orders) {
+    const owed = balanceOf(o);
+    if (!owed) continue;
+    const key = o.partyId ?? o.party.trim().toLowerCase();
+    const days = Math.round((Date.parse(now) - Date.parse(o.date)) / 864e5);
+    const d = by.get(key);
+    if (d) { d.owed += owed; d.orders++; d.days = Math.max(d.days, days); }
+    else by.set(key, { party: o.party, owed, orders: 1, days });
+  }
+  return [...by.values()].sort((a, b) => b.owed - a.owed || b.days - a.days);
+}
+
 /* Dashboard figures */
 export function figures(db: Pick<DB, "orders" | "expenses">) {
   const revenue = sum(db.orders.map((o) => o.total));

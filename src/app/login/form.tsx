@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { InlineLoader } from "generative-loaders";
@@ -24,6 +25,7 @@ export function LoginForm() {
       <Button type="submit" variant="primary" size="lg" disabled={pending} className="w-full">
         {pending ? <><InlineLoader variant="signal" size={16} color="#ffffff" /> Signing in</> : "Sign in"}
       </Button>
+      <Link href="/forgot" className="press flex h-11 items-center justify-center rounded-lg font-medium text-accent-ink hover:underline">Forgot password</Link>
     </form>
   );
 }

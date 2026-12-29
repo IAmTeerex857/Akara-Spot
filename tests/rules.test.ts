@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { balanceOf, figures, orderTotal, performance, summarizeStops } from "../src/lib/calc.ts";
+import { balanceOf, figures, orderTotal, performance, summarizeStops, whoOwes } from "../src/lib/calc.ts";
 import { matchParty, parseMessage } from "../src/lib/parse.ts";
 import { addDays, inPeriod, today } from "../src/lib/dates.ts";
 import { PRODUCTS, seed } from "./fixtures/sample.ts";
+import { welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
+import { render } from "../src/lib/email/template.ts";
 import { cell, deliveriesCSV, ordersCSV } from "../src/lib/csv.ts";
 
 const db = seed("2026-12-29");
@@ -72,4 +74,19 @@ test("CSV is quoted and formula-safe", () => {
   assert.equal(cell("=SUM(A1)"), "'=SUM(A1)");
   assert.equal(ordersCSV(db).split("\r\n").length, db.orders.length + 1);
   assert.equal(deliveriesCSV(db).split("\r\n").length, 1 + db.deliveries.reduce((a, d) => a + d.stops.length, 0));
+});
+
+test("who owes: one line per buyer, part payments count, biggest first", () => {
+  const o = (party: string, total: number, date: string, x = {}) => ({ party, total, date, payment: "pending" as const, payments: [], ...x });
+  const list = whoOwes([
+    o("Bola Stores", 5000, "2026-12-20"), o(" bola stores", 2000, "2026-12-28"),
+    o("Mile 12", 9600, "2026-12-13", { partyId: "m1", payments: [{ id: "a", amount: 600, date: "2026-12-14" }] }), o("Mile 12 Market", 1000, "2026-12-29", { partyId: "m1" }),
+    o("Amaka", 700, "2026-12-01", { payment: "paid" }),
+  ], "2026-12-29");
+  assert.deepEqual(list, [{ party: "Mile 12", owed: 10000, orders: 2, days: 16 }, { party: "Bola Stores", owed: 7000, orders: 2, days: 9 }]);
+  assert.equal(render(owedEmail(list, "https://x.test"), "https://x.test").subject, "₦17,000 still owed to Akara Spot");
+});
+test("names cannot add code or extra lines to an email", () => {
+  const m = render(welcome({ name: "<img/src=x>\nBcc: a@b.c", email: "a@b.co", role: "staff", link: "https://x.test/#t" }), "https://x.test");
+  assert.ok(!m.html.includes("<img/src=x>") && !m.subject.includes("\n"));
 });

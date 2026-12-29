@@ -1,0 +1,1 @@
+export const passwordProblem = (p: unknown) => (typeof p !== "string" || p.length < 8 ? "Use at least 8 characters for the password" : p.length > 72 ? "Use 72 characters or fewer for the password" : null);

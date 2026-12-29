@@ -4,20 +4,25 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { openQueue, queued, setQueue, type WaitingRun } from "./queue.ts";
 import { type Row, fromRow, runRow, toProduct, toRow } from "./rows.ts";
+import { readSaved, writeSaved } from "./saved.ts";
 import { supabase } from "./supabase/client.ts";
-import type { Collection, DB, Order, Product } from "./types.ts";
+import type { Collection, DB, Me, Order, Product } from "./types.ts";
 
 /* The records on screen, kept in step with the database. Forms hold their own state, so an update here never clears one. */
 
 const COLLECTIONS: Collection[] = ["orders", "customers", "markets", "expenses", "drivers", "routes", "deliveries"];
 interface State {
   db: DB | null;
+  /** False while the records on screen are the copy this device kept from last time. */
+  fresh: boolean;
+  /** When that copy was kept. */
+  savedAt?: number;
   failed: boolean;
 }
-let state: State = { db: null, failed: false };
-const EMPTY: State = { db: null, failed: false };
+const EMPTY: State = { db: null, fresh: false, failed: false };
+let state: State = EMPTY;
 const listeners = new Set<() => void>();
-const set = (next: Partial<State>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
+const set = (next: Partial<State>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); if (next.db && state.fresh) keep(); };
 export const useStore = () => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state, () => EMPTY);
 
 export const DataContext = createContext<DB | null>(null);
@@ -26,6 +31,14 @@ export function useData(): DB {
   if (!v) throw new Error("useData() must be used inside the app shell");
   return v;
 }
+/** Keeps a copy on this device a moment after things settle. Set while someone is signed in. */
+let keep = () => {};
+/** Forms start from what is on screen, so they wait for this. False when fresh records cannot be reached. */
+export async function whenFresh(): Promise<DB | null> {
+  if (!state.fresh) await load();
+  return state.fresh ? state.db : null;
+}
+const needFresh = () => { if (!state.fresh) throw new Error("Still getting the latest records. Try again in a moment"); };
 export const newId = () => crypto.randomUUID();
 
 /* Errors, in words a person can act on */
@@ -69,10 +82,10 @@ export function load(): Promise<void> {
       const next = { products: products.data.map(toProduct), staffSeeFinancials: settings.data.staff_see_financials } as DB;
       COLLECTIONS.forEach((c, i) => { (next[c] as unknown[]) = lists[i].map((r) => fromRow(c, r)); });
       loadedAt = Date.now();
-      set({ db: next, failed: false });
+      set({ db: next, fresh: true, failed: false });
     } catch {
       // Keep showing what is already here. Only a first load that fails needs a message.
-      set({ failed: !state.db });
+      set({ failed: !state.fresh });
     } finally {
       const missed = held ?? [];
       held = null;
@@ -107,10 +120,14 @@ function apply({ table, row }: Change) {
 }
 
 /** Loads, listens for other people's changes, and catches up after a lost connection. Returns a stop function. */
-export function start(userId: string): () => void {
-  openQueue(userId);
+export function start(me: Me): () => void {
+  openQueue(me.id);
   let channel: RealtimeChannel | undefined;
   let stopped = false;
+  let saving: ReturnType<typeof setTimeout> | undefined;
+  const signedIn = async () => (await supabase().auth.getSession()).data.session?.user.id === me.id && !stopped;
+  keep = () => { clearTimeout(saving); saving = setTimeout(() => { if (state.db && state.fresh) void writeSaved(me, state.db, signedIn); }, 1000); };
+  void readSaved(me).then((s) => { if (s && !stopped && !state.db) set({ db: s.db, savedAt: s.at }); });
   void load().then(() => syncRuns());
   void (async () => {
     await supabase().realtime.setAuth();
@@ -128,6 +145,8 @@ export function start(userId: string): () => void {
   document.addEventListener("visibilitychange", seen);
   return () => {
     stopped = true;
+    clearTimeout(saving);
+    keep = () => {};
     clearInterval(timer);
     window.removeEventListener("online", back);
     document.removeEventListener("visibilitychange", seen);
@@ -139,6 +158,7 @@ export function start(userId: string): () => void {
 /* Saving. Each returns once the database has it, or throws an Error whose message can be shown. */
 type Editable = keyof typeof toRow;
 export async function save<C extends Editable>(c: C, rec: DB[C][number], isNew: boolean) {
+  if (!isNew) needFresh();
   const row = (toRow[c] as (v: unknown) => Row)(rec);
   let r = isNew ? await supabase().from(c).insert({ id: rec.id, ...row }).select().single() : await supabase().from(c).update(row).eq("id", rec.id).select().single();
   // A retry after a dropped reply: the first try did land.
@@ -165,6 +185,7 @@ export async function setDeleted(c: Collection, id: string, deleted: boolean) {
   apply({ table: c, row: data });
 }
 export async function savePrices(products: Product[]) {
+  needFresh();
   const done = await Promise.all(products.map((p) => supabase().from("products").update({ retail_price: p.retailPrice, wholesale_price: p.wholesalePrice }).eq("id", p.id).select().single()));
   done.forEach((r) => r.data && apply({ table: "products", row: r.data }));
   const bad = done.find((r) => r.error)?.error;

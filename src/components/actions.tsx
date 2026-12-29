@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from "motion/react";
 import dynamic from "next/dynamic";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
-import type { Collection, Customer, Driver, Expense, Market, Order, Route } from "@/lib/types";
-import { setDeleted } from "@/lib/store";
+import type { Collection, Customer, DB, Driver, Expense, Market, Order, Route } from "@/lib/types";
+import { setDeleted, useStore, whenFresh } from "@/lib/store";
 import type { ParsedMessage } from "@/lib/parse";
 import { Button, Dialog, Problem, icon, useSave } from "./ui";
 import { OrderDetail, OrderForm } from "./orders";
@@ -32,9 +32,18 @@ interface Ask {
   done: string;
 }
 interface Actions {
-  open: (m: Modal) => void;
+  open: (m: Modal) => void | Promise<void>;
   askDelete: (a: Ask) => void;
   toast: (text: string, undo?: () => void) => void;
+}
+/** The same request with the latest version of the record in it. Null when someone has since deleted it. */
+function refreshed(m: Modal, db: DB): Modal | null {
+  const latest = <T extends { id: string }>(list: T[], r?: T) => (r ? list.find((x) => x.id === r.id) ?? null : undefined);
+  const at = { expense: "expenses", customer: "customers", market: "markets", driver: "drivers", route: "routes" } as const;
+  if (m.t === "order") { const order = latest(db.orders, m.order); return order === null ? null : { ...m, order }; }
+  if (!(m.t in at)) return m;
+  const rec = latest(db[at[m.t as keyof typeof at]] as { id: string }[], (m as { rec?: { id: string } }).rec);
+  return rec === null ? null : ({ ...m, rec } as Modal);
 }
 const Ctx = createContext<Actions | null>(null);
 export function useActions() {
@@ -50,12 +59,26 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
   const n = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const open = useCallback((m: Modal) => setModal({ key: ++n.current, m }), []);
   const toast = useCallback((text: string, undo?: () => void) => {
     clearTimeout(timer.current);
     setNote({ key: ++n.current, text, undo });
     timer.current = setTimeout(() => setNote(null), undo ? 7000 : 3500);
   }, []);
+  // Right after opening the app, what is on screen may be the copy from last time. Forms wait for the real thing.
+  const { fresh } = useStore();
+  const asked = useRef(0);
+  const open = useCallback(async (m: Modal) => {
+    const turn = ++asked.current;
+    if (fresh || m.t === "detail" || m.t === "command") return setModal({ key: ++n.current, m });
+    const slow = setTimeout(() => toast("Getting the latest records"), 400);
+    const db = await whenFresh();
+    clearTimeout(slow);
+    if (turn !== asked.current) return;
+    if (!db) return toast("No connection. Check your signal, then try again");
+    const now = refreshed(m, db);
+    if (now) setModal({ key: ++n.current, m: now });
+    else toast("Someone has deleted that");
+  }, [fresh, toast]);
   const value = useMemo(() => ({ open, toast, askDelete: setAsk }), [open, toast]);
   const key = modal?.key;
   const close = () => setModal((c) => (c?.key === key ? null : c));
