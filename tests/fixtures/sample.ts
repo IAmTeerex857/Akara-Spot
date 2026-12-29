@@ -64,10 +64,10 @@ export function seed(now: string = today()): DB {
       const p = PRODUCTS[k];
       return { productId: p.id, name: p.name, qty: Math.max(1, Math.round(int(lo, hi) * (wholesale ? busy : 1))), unitPrice: wholesale ? p.wholesalePrice : p.retailPrice };
     };
-    const push = (o: Omit<Order, "id" | "createdAt" | "total" | "payment" | "payments" | "date">, paid: "paid" | "pending" | "part") => {
+    const push = (o: Omit<Order, "id" | "createdAt" | "total" | "payment" | "payments" | "date" | "fee">, paid: "paid" | "pending" | "part") => {
       const total = orderTotal(o.items);
       const amount = paid === "paid" ? total : paid === "part" ? Math.round((total * 0.4) / 500) * 500 : 0;
-      orders.push({ ...o, id: id("o"), createdAt: at(date), date, total, payment: paid === "paid" ? "paid" : "pending", payments: amount ? [{ id: id("p"), amount, date }] : [] });
+      orders.push({ ...o, fee: 0, id: id("o"), createdAt: at(date), date, total, payment: paid === "paid" ? "paid" : "pending", payments: amount ? [{ id: id("p"), amount, date }] : [] });
     };
     const some = (max: number) => [0, 1, 2, 3, 4].filter(() => rnd() < 0.5).slice(0, max);
 
@@ -113,5 +113,5 @@ export function seed(now: string = today()): DB {
     if (back === 20) spend(date, "Oven door repair", "Other", 28000);
     if (back === 0) spend(date, "Vegetable oil, 25 litres", "Ingredients", 61500);
   }
-  return { staffSeeFinancials: false, requests: [], products: PRODUCTS.map((p) => ({ ...p })), orders, customers, markets, expenses, drivers, routes, deliveries };
+  return { staffSeeFinancials: false, shop: { repliesOn: false, areas: [], bank: "" }, requests: [], products: PRODUCTS.map((p) => ({ ...p })), orders, customers, markets, expenses, drivers, routes, deliveries };
 }

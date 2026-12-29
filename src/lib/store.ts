@@ -4,10 +4,10 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { lira } from "./money.ts";
 import { openQueue, queued, setQueue, type WaitingRun } from "./queue.ts";
-import { type Row, fromRow, runRow, toProduct, toRow } from "./rows.ts";
+import { type Row, fromRow, runRow, toProduct, toRow, toShop } from "./rows.ts";
 import { readSaved, writeSaved } from "./saved.ts";
 import { supabase } from "./supabase/client.ts";
-import type { Collection, DB, Me, Order, Product } from "./types.ts";
+import type { Collection, DB, Me, Order, Product, Shop } from "./types.ts";
 
 /* The records on screen, kept in step with the database. Forms hold their own state, so an update here never clears one. */
 
@@ -63,7 +63,7 @@ async function all(table: Loaded): Promise<Row[]> {
   const wanted = (count?: "exact") => {
     const q = supabase().from(table).select("*", { count });
     // Requests that were dealt with stay in view for two weeks.
-    return table === "requests" ? q.or(`status.eq.waiting,updated_at.gt.${new Date(Date.now() - 14 * 864e5).toISOString()}`) : q.is("deleted_at", null);
+    return table === "requests" ? q.or(`status.in.(waiting,chatting),updated_at.gt.${new Date(Date.now() - 14 * 864e5).toISOString()}`) : q.is("deleted_at", null);
   };
   const page = (n: number, count?: "exact") => wanted(count).order("id").range(n * PAGE, (n + 1) * PAGE - 1);
   const first = await page(0, "exact");
@@ -88,7 +88,7 @@ export function load(): Promise<void> {
       ]);
       if (products.error) throw products.error;
       if (settings.error) throw settings.error;
-      const next = { products: products.data.map(toProduct), staffSeeFinancials: settings.data.staff_see_financials } as DB;
+      const next = { products: products.data.map(toProduct), staffSeeFinancials: settings.data.staff_see_financials, shop: toShop(settings.data) } as DB;
       LOADED.forEach((c, i) => { (next[c] as unknown[]) = lists[i].map((r) => fromRow(c, r)); });
       loadedAt = Date.now();
       set({ db: next, fresh: true, failed: false });
@@ -104,6 +104,9 @@ export function load(): Promise<void> {
   })());
 }
 
+/** Big values that did not change are left out of live updates, so these are taken from what is already on screen. */
+const BIG = ["messages", "reading", "cart", "items", "payments", "delivery", "stops"];
+
 /** Puts one database row on screen, unless something newer is already there. */
 function apply({ table, row }: Change) {
   // A load in progress may have read the table before this change, so show it now and again once the load lands.
@@ -113,7 +116,7 @@ function apply({ table, row }: Change) {
   if (table === "settings") {
     // Staff may gain or lose expenses with this switch, so read everything again.
     const changed = db.staffSeeFinancials !== row.staff_see_financials;
-    set({ db: { ...db, staffSeeFinancials: row.staff_see_financials } });
+    set({ db: { ...db, staffSeeFinancials: row.staff_see_financials, shop: toShop(row) } });
     if (changed) void load();
     return;
   }
@@ -124,6 +127,10 @@ function apply({ table, row }: Change) {
   const list = db[c] as { id: string; updatedAt?: number }[];
   const was = list.find((r) => r.id === rec.id);
   if (was?.updatedAt && rec.updatedAt && was.updatedAt > rec.updatedAt) return;
+  const gaps = BIG.filter((k) => k in rec && !(k in row));
+  // Nothing here to fill them from, so read it whole.
+  if (gaps.length && !was && !row.deleted_at) return void load();
+  for (const k of gaps) (rec as unknown as Row)[k] = (was as unknown as Row | undefined)?.[k];
   const next = row.deleted_at ? list.filter((r) => r.id !== rec.id) : was ? list.map((r) => (r.id === rec.id ? rec : r)) : [...list, rec];
   set({ db: { ...db, [c]: next } });
 }
@@ -175,9 +182,10 @@ export async function save<C extends Editable>(c: C, rec: DB[C][number], isNew: 
   if (r.error) return fail(r.error);
   apply({ table: c, row: r.data });
 }
-export async function saveOrder(o: Pick<Order, "id" | "channel" | "partyId" | "party" | "date" | "items" | "payment">) {
+export async function saveOrder(o: Pick<Order, "id" | "channel" | "partyId" | "party" | "date" | "items" | "payment"> & Partial<Pick<Order, "fee" | "delivery">>) {
   const { data, error } = await supabase().rpc("save_order", {
     p_id: o.id, p_channel: o.channel, p_party_id: o.partyId ?? null, p_party: o.party, p_date: o.date, p_payment: o.payment,
+    p_fee: o.fee ?? null, p_delivery: o.delivery ?? null,
     p_items: o.items.map(({ productId, qty, unitPrice }) => ({ productId, qty, unitPrice })),
   });
   if (error) return fail(error);
@@ -208,6 +216,11 @@ export async function savePrices(products: Product[]) {
   done.forEach((r) => r.data && apply({ table: "products", row: r.data }));
   const bad = done.find((r) => r.error)?.error;
   if (bad) fail(bad);
+}
+export async function saveShop(v: Partial<Shop>) {
+  const { data, error } = await supabase().from("settings").update({ ...(v.repliesOn !== undefined && { replies_on: v.repliesOn }), ...(v.areas && { areas: v.areas }), ...(v.bank !== undefined && { bank: v.bank }) }).eq("id", true).select().single();
+  if (error) return fail(error);
+  apply({ table: "settings", row: data });
 }
 export async function setStaffMoney(on: boolean) {
   const { data, error } = await supabase().from("settings").update({ staff_see_financials: on }).eq("id", true).select().single();

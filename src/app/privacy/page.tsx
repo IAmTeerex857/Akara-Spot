@@ -19,7 +19,7 @@ export default function Privacy() {
       </header>
       <p>This page says what we do with your details when you order from Akara Spot, on WhatsApp or in any other way.</p>
       <Part title="What we keep">
-        <List items={["Your name and phone number, as WhatsApp shows them or as you give them to us", "The messages you send to our WhatsApp number", "What you ordered, when, and where to bring it", "Whether an order is paid, and how much is still owed"]} />
+        <List items={["Your name and phone number, as WhatsApp shows them or as you give them to us", "The messages you send to our WhatsApp number, and our answers", "What you ordered, when, and where to bring it, including a location if you send one", "Whether an order is paid, and how much is still owed"]} />
         <p>If you pay online, you type your card or bank details on our payment company&apos;s page. We never see or keep them.</p>
       </Part>
       <Part title="What we use it for">
@@ -27,7 +27,7 @@ export default function Privacy() {
         <p>We do not sell your details, and we do not use them for other companies&apos; advertising.</p>
       </Part>
       <Part title="Computers help read messages">
-        <p>Software, including AI, reads messages sent to our WhatsApp number to work out what you would like to order. A person checks every order before we accept it.</p>
+        <p>Software answers messages sent to our WhatsApp number, and AI reads them to work out what you would like to order. A person checks every order before we accept it, and you can ask for a person at any time.</p>
       </Part>
       <Part title="Who else handles it">
         <p>These companies handle your details for us, only so that our service works:</p>
@@ -35,7 +35,7 @@ export default function Privacy() {
         <p>We may also share details when the law says we must.</p>
       </Part>
       <Part title="How long we keep it">
-        <p>We keep orders and messages for as long as we need them to serve you and to keep our accounts. Backup copies are deleted after 30 days.</p>
+        <p>We keep orders and messages for as long as we need them to serve you and to keep our accounts. Photos, receipts and voice notes stay with WhatsApp, and we can open them for 7 days. Backup copies are deleted after 30 days.</p>
       </Part>
       <Part title="Your choices">
         <p>You can ask us to show you what we hold about you, to correct it, or to delete it. Send a WhatsApp message to {PHONE}. We may have to keep some payment records, and we will tell you if so.</p>

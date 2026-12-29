@@ -1,20 +1,21 @@
-import type { Collection, Customer, DB, Delivery, Driver, Expense, Market, Order, Product, Route, WhatsAppRequest } from "./types.ts";
+import type { Collection, Customer, DB, Delivery, Driver, Expense, Market, Order, Product, Route, Shop, WhatsAppRequest } from "./types.ts";
 
 /* Database rows to app records. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;
 const base = (r: Row) => ({ id: r.id as string, createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at) });
 
+export const toShop = (r: Row): Shop => ({ repliesOn: Boolean(r.replies_on), areas: Array.isArray(r.areas) ? r.areas : [], bank: r.bank ?? "" });
 export const toProduct = (r: Row): Product => ({ id: r.id, name: r.name, short: r.short, retailPrice: r.retail_price, wholesalePrice: r.wholesale_price });
 const read = {
-  orders: (r: Row): Order => ({ ...base(r), channel: r.channel, partyId: r.party_id ?? undefined, party: r.party, date: r.date, items: r.items, total: r.total, payment: r.payment, payments: r.payments }),
+  orders: (r: Row): Order => ({ ...base(r), channel: r.channel, partyId: r.party_id ?? undefined, party: r.party, date: r.date, items: r.items, total: r.total, payment: r.payment, payments: r.payments, fee: r.fee ?? 0, delivery: r.delivery ?? undefined, stage: r.stage ?? undefined }),
   customers: (r: Row): Customer => ({ ...base(r), name: r.name, phone: r.phone, notes: r.notes }),
   markets: (r: Row): Market => ({ ...base(r), name: r.name, contact: r.contact, phone: r.phone, location: r.location, terms: r.terms }),
   expenses: (r: Row): Expense => ({ ...base(r), desc: r.description, category: r.category, amount: r.amount, date: r.date }),
   drivers: (r: Row): Driver => ({ ...base(r), name: r.name, phone: r.phone }),
   routes: (r: Row): Route => ({ ...base(r), name: r.name, area: r.area, driverId: r.driver_id ?? undefined, stops: r.stops }),
   deliveries: (r: Row): Delivery => ({ ...base(r), date: r.date, driverId: r.driver_id, driverName: r.driver_name, route: r.route, stops: r.stops, storesPlanned: r.stores_planned, storesDelivered: r.stores_delivered, totalUnits: r.total_units, unitsByProduct: r.units_by_product }),
-  requests: (r: Row): WhatsAppRequest => ({ ...base(r), phone: r.phone, name: r.name, messages: r.messages, reading: r.reading ?? undefined, status: r.status }),
+  requests: (r: Row): WhatsAppRequest => ({ ...base(r), phone: r.phone, name: r.name, messages: r.messages, reading: r.reading ?? undefined, status: r.status, cart: r.cart ?? undefined, human: Boolean(r.human) }),
 };
 export const fromRow = <C extends Collection | "requests">(c: C, r: Row) => read[c](r) as DB[C][number];
 

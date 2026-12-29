@@ -37,4 +37,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!api/weekly-owed$|api/whatsapp$|api/bachs$|_next/static|_next/image|brand/|icon.svg$|apple-icon.png$|opengraph-image.png$|favicon.ico$|manifest.webmanifest$).*)"] };
+export const config = { matcher: ["/((?!api/weekly-owed$|api/whatsapp$|api/bachs$|_next/static|_next/image|brand/|menu/|icon.svg$|apple-icon.png$|opengraph-image.png$|favicon.ico$|manifest.webmanifest$).*)"] };

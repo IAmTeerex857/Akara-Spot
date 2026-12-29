@@ -64,6 +64,22 @@ export interface Order extends Rec {
   total: number;
   payment: PaymentStatus;
   payments: Payment[];
+  /** For bringing it to them. Part of the total. */
+  fee: number;
+  delivery?: OrderDelivery;
+  /** What the customer has been told on WhatsApp. */
+  stage?: Stage;
+}
+export type PayBy = "cash" | "bank" | "link";
+export type Stage = "confirmed" | "sent" | "done";
+export interface OrderDelivery {
+  how: "delivery" | "pickup";
+  area?: string;
+  address?: string;
+  /** Where they dropped a pin. */
+  map?: { lat: number; lng: number };
+  phone?: string;
+  pay?: PayBy;
 }
 export interface Customer extends Rec {
   name: string;
@@ -120,14 +136,62 @@ export interface WhatsAppRequest extends Rec {
   phone: string;
   name: string;
   /** Oldest first. The text is empty for things like voice notes. */
-  messages: { id: string; kind: string; text: string; at: string }[];
+  messages: ChatMessage[];
   /** What the AI made of them. Missing until it has read the latest one. */
   reading?: { party: string; channel: Channel; items: { productId: string; qty: number }[]; missed: string[]; simple?: boolean };
-  status: "waiting" | "ordered" | "dismissed";
+  /** Chatting means the customer is still choosing, and answers go out by themselves. */
+  status: "chatting" | "waiting" | "ordered" | "dismissed";
+  cart?: Cart;
+  /** Someone in the office is answering this one. */
+  human: boolean;
 }
+export interface ChatMessage {
+  id: string;
+  kind: string;
+  text: string;
+  at: string;
+  /** The button or row they tapped. */
+  pick?: string;
+  /** A photo or file that WhatsApp keeps for 7 days. */
+  media?: string;
+  place?: { lat: number; lng: number };
+  /** We sent it. */
+  out?: boolean;
+  /** Dealt with by the replies. */
+  seen?: boolean;
+  /** WhatsApp's reason for not delivering it. */
+  failed?: string;
+}
+export interface Area { id: string; name: string; places: string; fee: number }
+/** What a customer has chosen so far. */
+export interface Cart {
+  items: { productId: string; qty: number }[];
+  /** Waiting for a number of this product. */
+  asking?: string;
+  checkout?: boolean;
+  how?: "delivery" | "pickup";
+  area?: Area;
+  address?: string;
+  place?: { lat: number; lng: number };
+  /** They sent a pin, so the building and door are still needed. */
+  door?: boolean;
+  pay?: PayBy;
+  /** The total and prices they were last shown. */
+  quote?: { total: number; prices: Record<string, number> };
+  placed?: boolean;
+  /** Times placed, so each one is announced. */
+  round?: number;
+  misses?: number;
+  /** Why a person is needed. */
+  need?: "person" | "receipt" | "market" | "area";
+  /** The order a receipt is for. */
+  order?: string;
+}
+export interface Shop { repliesOn: boolean; areas: Area[]; bank: string }
 
 export interface DB {
   staffSeeFinancials: boolean;
+  shop: Shop;
   products: Product[];
   orders: Order[];
   customers: Customer[];

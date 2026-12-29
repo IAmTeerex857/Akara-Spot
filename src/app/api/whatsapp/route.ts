@@ -1,13 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { MAX_MESSAGE, readWithAI } from "@/lib/ai";
+import { answer } from "@/lib/chat-worker";
 import { orderWaiting } from "@/lib/email/messages";
 import { SITE, send } from "@/lib/email/send";
 import { parseMessage } from "@/lib/parse";
 import { draftOf } from "@/lib/requests";
 import { fromRow } from "@/lib/rows";
 import { adminClient } from "@/lib/supabase/admin";
-import { incoming, signed } from "@/lib/whatsapp";
+import { failures, incoming, signed } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -38,9 +39,10 @@ export async function POST(request: Request) {
   const latest = new Map<string, string>();
   // The signature already proves this is for our app, which has one number. Meta uses more than one id for it.
   const messages = incoming(body);
+  after(() => failed(body));
   after(() => note(messages.length ? "messages" : "nothing to store", describe(body)));
   for (const m of messages) {
-    const { data, error } = await db.rpc("receive_whatsapp", { p_id: m.id, p_sender: m.sender, p_phone: m.phone, p_name: m.name, p_kind: m.kind, p_text: m.text, p_at: m.at });
+    const { data, error } = await db.rpc("receive_whatsapp", { p_id: m.id, p_sender: m.sender, p_phone: m.phone, p_name: m.name, p_kind: m.kind, p_text: m.text, p_at: m.at, p_more: m.more });
     if (error) {
       // The reason only. Never the customer's message.
       console.error("whatsapp, storing:", error.code);
@@ -49,11 +51,25 @@ export async function POST(request: Request) {
     // Nothing comes back for a message that was already here.
     if (data[0]) latest.set(data[0].id, data[0].last_message);
   }
-  after(() => Promise.all([...latest].map(([id, last]) => read(id, last))));
+  after(async () => {
+    if (!latest.size) return;
+    const { data } = await db.from("settings").select("replies_on").single();
+    await Promise.all([...latest].map(([id, last]) => (data?.replies_on ? answer(id) : read(id, last))));
+  });
   return new Response("OK");
 }
 
-/** Reads everything the person has sent, once they stop typing. */
+/** Marks what WhatsApp could not deliver. The bad news can come before we have saved the message, so it is tried twice. */
+async function failed(body: unknown) {
+  const db = adminClient();
+  for (const f of failures(body)) for (let n = 0; n < 2; n++) {
+    const { data } = await db.rpc("fail_whatsapp", { p_message: f.id, p_code: f.code });
+    if (data) break;
+    await new Promise((done) => setTimeout(done, 3000));
+  }
+}
+
+/** Only while automatic replies are off. Reads everything the person has sent, once they stop typing. */
 async function read(id: string, last: string) {
   await new Promise((done) => setTimeout(done, 4000));
   const db = adminClient();

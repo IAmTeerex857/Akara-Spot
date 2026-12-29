@@ -11,6 +11,7 @@ import { isOffice, useMe } from "@/lib/me";
 import { type Deleted, fullBackup, recentlyDeleted, savePrices, setDeleted, useData } from "@/lib/store";
 import { changePassword } from "./actions";
 import { Team } from "./team";
+import { Replies } from "./replies";
 
 export function Settings() {
   const me = useMe();
@@ -20,6 +21,7 @@ export function Settings() {
       <PageHeader title="Settings" note={me.email} />
       <div className="grid max-w-3xl gap-4">
         {owner && <Prices />}
+        {owner && <Replies />}
         {owner && <Team />}
         <Password />
         <Card className="flex flex-wrap items-center justify-between gap-4 p-5 md:px-6"><div><h2 className="text-base">Appearance</h2><p className="text-[13px] text-ink-3">Follows your device until you choose</p></div><div className="w-full sm:w-60"><ThemeToggle /></div></Card>

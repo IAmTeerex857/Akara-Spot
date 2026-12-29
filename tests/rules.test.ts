@@ -117,7 +117,7 @@ test("only deliveries signed by Meta are accepted", () => {
 });
 test("WhatsApp deliveries become plain messages", () => {
   const one = (m: object) => incoming(delivery([said(m)]), "111")[0];
-  assert.deepEqual(one({ type: "text", text: { body: " 2 bread\u0000 " } }), { id: "wamid.1", sender: "CY.1", phone: "+905330000001", name: "Ada", kind: "text", text: "2 bread", at: new Date(1798567200000).toISOString() });
+  assert.deepEqual(one({ type: "text", text: { body: " 2 bread\u0000 " } }), { id: "wamid.1", sender: "CY.1", phone: "+905330000001", name: "Ada", kind: "text", text: "2 bread", at: new Date(1798567200000).toISOString(), more: {} });
   assert.equal(one({ type: "button", button: { text: "Yes" } }).text, "Yes");
   assert.equal(one({ type: "interactive", interactive: { type: "list_reply", list_reply: { id: "x", title: "Agege Bread" } } }).text, "Agege Bread");
   assert.equal(one({ type: "image", image: { caption: "this one", id: "9" } }).text, "this one");
@@ -129,7 +129,7 @@ test("WhatsApp deliveries become plain messages", () => {
   for (const junk of [null, {}, { entry: 5 }, { entry: [{ changes: [{ field: "messages" }] }] }, delivery([{ id: 5 }]), { entry: [{ changes: [{ field: "messages", value: { statuses: [{}] } }] }] }]) assert.deepEqual(incoming(junk), []);
 });
 test("a request becomes a draft order for the right person", () => {
-  const r = { id: "r", createdAt: 0, phone: "+234 803 000 1111", name: "Ada", status: "waiting" as const, messages: [{ id: "1", kind: "text", text: "2 bread", at: "" }, { id: "2", kind: "audio", text: "", at: "" }] };
+  const r = { id: "r", createdAt: 0, phone: "+234 803 000 1111", name: "Ada", status: "waiting" as const, human: false, messages: [{ id: "1", kind: "text", text: "2 bread", at: "" }, { id: "2", kind: "audio", text: "", at: "" }] };
   const known = { customers: [], markets: [{ ...db.markets[0], phone: "0803 000 1111" }] };
   assert.equal(messageText(r), "2 bread\nVoice note");
   assert.deepEqual([draftOf(r, known).partyId, draftOf(r, known).channel, draftOf(r, known).items], [db.markets[0].id, "market", [{ productId: "agege", qty: 2 }]]);

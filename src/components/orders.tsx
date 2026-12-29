@@ -1,20 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Copy, Link2, Pencil } from "lucide-react";
+import { Copy, Link2, MapPin, Pencil } from "lucide-react";
 import { type LinkResult, paymentLink } from "@/app/(app)/orders/actions";
+import { tell } from "@/app/(app)/whatsapp/actions";
 import { balanceOf, byName, count, orderTotal, paidOn } from "@/lib/calc";
+import { PAY } from "@/lib/chat";
 import { useMoney } from "@/lib/currency";
 import { BUSINESS_TZ, formatDate, formatLong, today } from "@/lib/dates";
 import { format, lira } from "@/lib/money";
 import { messageText } from "@/lib/requests";
 import type { ParsedMessage } from "@/lib/parse";
 import { newId, recordPayment, saveOrder, useData } from "@/lib/store";
-import { CHANNELS, type Channel, type Order, type PaymentStatus } from "@/lib/types";
+import { CHANNELS, type Channel, type Order, type OrderDelivery, type PayBy, type PaymentStatus, type Stage } from "@/lib/types";
 import { useActions } from "./actions";
 import { PartyInput } from "./party";
 import { WhatsAppIcon } from "./whatsapp-icon";
-import { Badge, Button, DeleteButton, Dialog, Dot, Field, Input, MoneyInput, Problem, QtyInput, Rolling, Segmented, cx, icon, useSave } from "./ui";
+import { Badge, Button, DeleteButton, Dialog, Dot, Field, Input, MoneyInput, Problem, QtyInput, Rolling, Segmented, Select, cx, icon, useSave } from "./ui";
 
 export const channelLabel = (c: Channel) => CHANNELS.find((x) => x.id === c)!.label;
 export const channelColor = (c: Channel) => `var(--ch-${c})`;
@@ -25,7 +27,7 @@ export function PaymentBadge({ order }: { order: Order }) {
 }
 
 /** A message to start an order from. One that came in by itself carries the id of its request, which the order takes over. */
-export type OrderSource = ParsedMessage & { message: string; request?: string };
+export type OrderSource = ParsedMessage & { message: string; request?: string; prices?: Record<string, number>; fee?: number; delivery?: OrderDelivery };
 
 interface Line {
   productId: string;
@@ -37,7 +39,7 @@ interface Line {
 }
 
 export function OrderForm({ order, from, onClose }: { order?: Order; from?: OrderSource; onClose: () => void }) {
-  const { products, customers, markets, requests } = useData();
+  const { products, customers, markets, requests, shop } = useData();
   const { toast } = useActions();
   const { about } = useMoney();
   // Everything typed lives here, so a save from someone else can never wipe it.
@@ -51,14 +53,18 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
   const [lines, setLines] = useState<Line[]>(() =>
     products.map((p) => {
       const was = order?.items.find((i) => i.productId === p.id);
-      return { productId: p.id, name: p.name, qty: was?.qty ?? from?.items.find((i) => i.productId === p.id)?.qty ?? 0, unitPrice: was?.unitPrice ?? price(p.id, order?.channel ?? channel), own: Boolean(was) };
+      return { productId: p.id, name: p.name, qty: was?.qty ?? from?.items.find((i) => i.productId === p.id)?.qty ?? 0, unitPrice: was?.unitPrice ?? from?.prices?.[p.id] ?? price(p.id, order?.channel ?? channel), own: Boolean(was) };
     }),
   );
   const [touched, setTouched] = useState(Boolean(from));
   const [errors, setErrors] = useState<{ party?: string; items?: string; date?: string }>({});
   const [id] = useState(() => order?.id ?? from?.request ?? newId());
   const { busy, problem, run } = useSave();
-  const total = orderTotal(lines);
+  // Only orders from WhatsApp, or ones that already have it, say where to bring them.
+  const [bring, setBring] = useState<OrderDelivery | undefined>(order?.delivery ?? from?.delivery ?? (from?.request ? { how: "delivery" } : undefined));
+  const [fee, setFee] = useState(order?.fee ?? from?.fee ?? 0);
+  const charge = bring?.how === "pickup" ? 0 : fee;
+  const total = orderTotal(lines) + charge;
   // They may write again, or a colleague may add the order, while this form is open.
   const request = from?.request ? requests.find((r) => r.id === from.request) : undefined;
   const message = request ? messageText(request) : from?.message;
@@ -83,9 +89,12 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
     if (!date) e.date = "Pick a date";
     setErrors(e);
     if (Object.keys(e).length) return;
-    if (!(await run(async () => { if (request && request.status !== "waiting") throw new Error("Someone has already dealt with this message"); await saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment }); }))) return;
-    toast(order ? "Order updated" : `Order saved, ${lira(total)}`);
+    if (!(await run(async () => { if (request?.status === "chatting") throw new Error("They are changing this order. Wait for them to send it again"); if (request && request.status !== "waiting") throw new Error("Someone has already dealt with this message"); await saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment, ...(bring && { fee: charge, delivery: { ...bring, address: bring.address?.trim() || undefined } }) }); }))) return;
     close();
+    if (order || !request || !shop.repliesOn) return toast(order ? "Order updated" : `Order saved, ${lira(total)}`);
+    toast("Order saved. Telling the customer");
+    const told = await tell(id, "confirmed").catch(() => ({ ok: false as const, error: "No connection" }));
+    toast(told.ok ? told.note ?? "Order saved, and they have been told" : `Order saved, but they have not been told. ${told.error}`);
   };
 
   return (
@@ -93,7 +102,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
       footer={(close) => (
         <><Problem className="mb-3">{problem}</Problem><div className="flex items-center justify-between gap-4">
           <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-2xl leading-8 tracking-[-0.02em]"><Rolling text={lira(total)} /></p>{about(total) && <p className="fig text-[13px] text-ink-3">{about(total)}</p>}</div>
-          <Button variant="primary" size="lg" disabled={busy} onClick={() => save(close)}>{busy ? "Saving" : order ? "Save changes" : "Save order"}</Button>
+          <Button variant="primary" size="lg" disabled={busy} onClick={() => save(close)}>{busy ? "Saving" : order ? "Save changes" : request && shop.repliesOn ? "Save and tell them" : "Save order"}</Button>
         </div></>
       )}>
       {() => (
@@ -131,6 +140,21 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
             </ul>
             {errors.items && <p role="alert" className="mt-1.5 text-[13px] text-bad">{errors.items}</p>}
           </fieldset>
+          {bring && (
+            <fieldset className="grid gap-4 rounded-2xl border border-line p-4">
+              <legend className="sr-only">Delivery</legend>
+              <Segmented full label="How they get it" value={bring.how} onChange={(how) => { setBring({ ...bring, how }); setTouched(true); }} options={[{ id: "delivery", label: "Delivery" }, { id: "pickup", label: "They collect it" }]} />
+              {bring.how === "delivery" && (
+                <div className="grid gap-4 sm:grid-cols-[1fr_132px]">
+                  <Field label="Bring it to" hint={bring.area}>{(p) => <Input {...p} value={bring.address ?? ""} maxLength={400} placeholder="Street, building, door" onChange={(e) => { setBring({ ...bring, address: e.target.value }); setTouched(true); }} />}</Field>
+                  <Field label="Delivery fee">{(p) => <MoneyInput {...p} value={fee} onChange={(n) => { setFee(Math.min(n, 100_000)); setTouched(true); }} />}</Field>
+                </div>
+              )}
+              <Field label="They pay by" hint={order || !shop.repliesOn ? undefined : bring.pay === "bank" ? "They get your bank details when you save" : bring.pay === "link" ? "They get a payment link when you save" : undefined}>
+                {(p) => <Select {...p} value={bring.pay ?? ""} onChange={(e) => { setBring({ ...bring, pay: (e.target.value || undefined) as PayBy | undefined }); setTouched(true); }}><option value="">Not chosen</option>{(Object.keys(PAY) as PayBy[]).map((k) => <option key={k} value={k}>{PAY[k]}</option>)}</Select>}
+              </Field>
+            </fieldset>
+          )}
           <div>
             <p className="mb-1.5 text-[13px] font-medium">Payment</p>
             <Segmented full label="Payment" value={payment} onChange={(v) => { setPayment(v); setOwnPayment(true); setTouched(true); }} options={[{ id: "paid", label: "Paid" }, { id: "pending", label: "Pending" }]} />
@@ -180,8 +204,10 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
             <thead className="text-left text-[13px] text-ink-3"><tr><th className="pb-2 font-normal">Product</th><th className="pb-2 text-right font-normal">Qty</th><th className="pb-2 text-right font-normal">Price</th><th className="pb-2 text-right font-normal">Amount</th></tr></thead>
             <tbody className="fig divide-y divide-line border-y border-line">
               {o.items.map((i) => <tr key={i.productId}><td className="py-3 font-sans">{i.name}</td><td className="text-right">{i.qty}</td><td className="text-right text-ink-3">{show(i.unitPrice)}</td><td className="text-right">{show(i.qty * i.unitPrice)}</td></tr>)}
+              {o.fee > 0 && <tr><td className="py-3 font-sans" colSpan={3}>Delivery</td><td className="text-right">{show(o.fee)}</td></tr>}
             </tbody>
           </table>
+          {o.delivery && <Bring order={o} />}
           {o.payment === "pending" && (
             <div className="rounded-2xl bg-sunken p-4">
               <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">Record a payment</p><p className="fig text-ink-2">{lira(owed)} owed</p></div>
@@ -200,6 +226,32 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
         </div>
       )}
     </Dialog>
+  );
+}
+
+const TOLD: Record<Stage, string> = { confirmed: "They know it is confirmed", sent: "They know it is on its way", done: "Delivered, and thanked" };
+/** Where the order goes, and what the customer has been told on WhatsApp. */
+function Bring({ order }: { order: Order }) {
+  const d = order.delivery!, pickup = d.how === "pickup";
+  const chat = useData().requests.some((r) => r.id === order.id);
+  const { toast } = useActions();
+  const { busy, problem, run } = useSave();
+  const say = (stage: Stage) => run(async () => {
+    const r = await tell(order.id, stage).catch(() => ({ ok: false as const, error: "No connection. Check your signal, then try again" }));
+    if (!r.ok) throw new Error(r.error);
+    toast(r.note ?? "Sent on WhatsApp");
+  });
+  const next: [Stage, string] | undefined = !order.stage ? ["confirmed", "Tell them it is confirmed"] : order.stage === "confirmed" ? ["sent", pickup ? "Tell them it is ready" : "Tell them it is on its way"] : order.stage === "sent" ? ["done", pickup ? "Collected" : "Delivered"] : undefined;
+  return (
+    <div className="grid gap-3 rounded-2xl border border-line p-4">
+      <div>
+        <p className="font-medium">{pickup ? "They will collect it" : "Delivery"}{d.area && !pickup ? `, ${d.area}` : ""}</p>
+        {!pickup && d.address && <p className="break-words text-ink-2">{d.address}</p>}
+        <p className="flex flex-wrap gap-x-4 text-[13px] text-ink-3">{d.phone && <a href={`tel:${d.phone}`} className="fig text-accent-ink hover:underline">{d.phone}</a>}{d.map && !pickup && <a href={`https://www.google.com/maps/search/?api=1&query=${d.map.lat},${d.map.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent-ink hover:underline"><MapPin {...icon} size={14} />Open the map</a>}{d.pay && <span>{PAY[d.pay]}</span>}</p>
+      </div>
+      {chat && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-[13px] text-ink-3">{order.stage ? (pickup && order.stage === "sent" ? "They know it is ready" : pickup && order.stage === "done" ? "Collected, and thanked" : TOLD[order.stage]) : "They have not been told yet"}</p>{next && <Button disabled={busy} onClick={() => say(next[0])}><WhatsAppIcon {...icon} />{busy ? "Sending" : next[1]}</Button>}</div>}
+      <Problem>{problem}</Problem>
+    </div>
   );
 }
 

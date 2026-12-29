@@ -1,7 +1,11 @@
 import { after } from "next/server";
 import { fromBachs } from "@/lib/bachs";
+import { paidThanks } from "@/lib/chat";
+import { canSend, sendAll } from "@/lib/chat-send";
 import { linkNeedsCheck } from "@/lib/email/messages";
 import { SITE, send } from "@/lib/email/send";
+import { balanceOf } from "@/lib/calc";
+import { fromRow } from "@/lib/rows";
 import { adminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +35,19 @@ export async function POST(request: Request) {
     return new Response("Try again", { status: 500 });
   }
   const r = data[0];
+  if (r.credited > 0 && r.outcome !== "already") after(() => thank(r.order_id, r.credited));
   if (r.outcome === "extra") after(() => tell(checkout, { ...r, reason: "extra" }));
   return new Response("OK");
+}
+
+/** Only for orders that came in on WhatsApp. */
+async function thank(orderId: string, paid: number) {
+  if (!canSend()) return;
+  const db = adminClient();
+  const [{ data: r }, { data: o }] = await Promise.all([db.from("requests").select("id, sender, phone").eq("id", orderId).maybeSingle(), db.from("orders").select("*").eq("id", orderId).maybeSingle()]);
+  if (!r || !o) return;
+  const out = await sendAll(r, [paidThanks(paid, balanceOf(fromRow("orders", o)))]);
+  await db.rpc("move_request", { p_id: r.id, p_out: out });
 }
 
 async function tell(checkout: string, v: { party: string; lira: number; naira: number; credited: number; reason: "extra" | "amount" }) {

@@ -79,8 +79,8 @@ export function whoOwes(debts: Debt[], site: string): Email {
 }
 
 /** To each owner, when an order comes in on WhatsApp. Nothing is confirmed to the customer until someone approves it. */
-export function orderWaiting(v: { name: string; items: { name: string; qty: number; amount: number }[]; missed: string[]; site: string }): Email {
-  const total = lira(sum(v.items.map((i) => i.amount)));
+export function orderWaiting(v: { name: string; items: { name: string; qty: number; amount: number }[]; missed: string[]; site: string; fee?: number; where?: string; pay?: string }): Email {
+  const total = lira(sum(v.items.map((i) => i.amount)) + (v.fee ?? 0));
   const units = count(sum(v.items.map((i) => i.qty)), "item");
   const who = oneLine(v.name) || "A customer";
   return {
@@ -92,10 +92,24 @@ export function orderWaiting(v: { name: string; items: { name: string; qty: numb
     button: { label: "Check the order", href: `${v.site}/whatsapp` },
     section: {
       title: "What they asked for", facts: [{ value: total, label: "total at today's prices" }, { value: units, label: "in this order" }],
-      lines: v.items.map((i) => ({ name: i.name, note: `Quantity ${i.qty}`, value: lira(i.amount) })),
-      after: v.missed.length ? `Also asked for, but not on your menu or not clear: ${v.missed.map(oneLine).join(", ")}.` : undefined,
+      lines: [...v.items.map((i) => ({ name: i.name, note: `Quantity ${i.qty}`, value: lira(i.amount) })), ...(v.fee === undefined ? [] : [{ name: "Delivery", note: "Fee", value: lira(v.fee) }])],
+      after: v.where || v.pay ? [v.where && oneLine(v.where), v.pay && `Payment: ${v.pay}`].filter(Boolean).join(". ") + "." : v.missed.length ? `Also asked for, but not on your menu or not clear: ${v.missed.map(oneLine).join(", ")}.` : undefined,
     },
     why: "You get this for every WhatsApp order because you are an owner.",
+  };
+}
+
+/** To each owner, when someone on WhatsApp needs a person. */
+export function needsPerson(v: { name: string; about: "person" | "receipt"; total: number; site: string }): Email {
+  const who = oneLine(v.name) || "A customer", receipt = v.about === "receipt";
+  return {
+    subject: receipt ? `${who} sent a payment receipt` : `${who} needs an answer on WhatsApp`,
+    preview: receipt ? "Check that the money has arrived" : "They are waiting for a person",
+    title: receipt ? "A receipt came in." : "Someone is waiting for you.",
+    subtitle: receipt ? "Check your bank before you trust it." : "The automatic replies have stopped for them.",
+    lead: receipt ? `${who} sent a photo or file for their bank transfer. Check that the money is really in your account, then record the payment on their order.` : `${who} needs a person on WhatsApp${v.total ? `, and has ${lira(v.total)} of food in their basket` : ""}. Answer them from the WhatsApp page.`,
+    button: { label: receipt ? "See the receipt" : "Answer them", href: `${v.site}/whatsapp` },
+    why: "You get this because you are an owner and a customer is waiting.",
   };
 }
 

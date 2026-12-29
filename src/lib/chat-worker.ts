@@ -1,0 +1,124 @@
+import "server-only";
+import { MAX_MESSAGE, type Reading, readWithAI } from "@/lib/ai";
+import { balanceOf, orderTotal } from "@/lib/calc";
+import { type Shopfront, type Step, next, needsReading, PAY } from "@/lib/chat";
+import { canSend, sendAll, typing } from "@/lib/chat-send";
+import { needsPerson, orderWaiting } from "@/lib/email/messages";
+import { SITE, send } from "@/lib/email/send";
+import { parseMessage } from "@/lib/parse";
+import { linksReady } from "@/lib/pay-link";
+import { samePhone } from "@/lib/requests";
+import { type Row, fromRow, toShop } from "@/lib/rows";
+import { adminClient } from "@/lib/supabase/admin";
+import type { ChatMessage } from "@/lib/types";
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const typed = (m: ChatMessage) => m.kind === "text" && !m.pick;
+const waitingFor = (r: Row) => (r.messages as ChatMessage[]).filter((m) => !m.out && !m.seen);
+const quiet = (r: Row) => r.human || !["chatting", "waiting"].includes(r.status);
+/** More than anyone types by hand. */
+const FLOOD = 40;
+
+/** Answers whatever someone has sent, in order. Only one of these runs for a person at a time; the others leave it to the one that is running. */
+export async function answer(id: string) {
+  if (!canSend()) return;
+  const db = adminClient(), until = Date.now() + 40_000;
+  const move = async (v: object) => {
+    const { data, error } = await db.rpc("move_request", { p_id: id, ...v });
+    if (error) throw new Error(`saving a step: ${error.code}`);
+    return data?.[0] as Row | undefined;
+  };
+  while (Date.now() < until) {
+    const { data: claimed, error } = await db.rpc("claim_request", { p_id: id });
+    if (error) return console.error("whatsapp, claiming:", error.code);
+    let r = claimed?.[0] as Row | undefined;
+    if (!r) return;
+    try {
+      while (r && !quiet(r) && waitingFor(r).length && Date.now() < until) {
+        const latest = Date.now() - 6e5;
+        if ((r.messages as ChatMessage[]).filter((m) => !m.out && Date.parse(m.at) > latest).length > FLOOD) { await move({ p_status: "waiting", p_human: true }); break; }
+        let batch = take(r);
+        // People often send one thought in several messages, so give them a moment.
+        for (let n = 0; n < 3 && typed(batch.at(-1)!); n++) {
+          const size: number = batch.length;
+          await wait(2200);
+          const { data } = await db.from("requests").select("*").eq("id", id).maybeSingle();
+          if (!data || quiet(data)) { r = data ?? undefined; break; }
+          r = data;
+          batch = take(data);
+          if (batch.length === size) break;
+        }
+        if (!r || quiet(r) || !batch.length) break;
+        void typing(batch.at(-1)!.id);
+        r = await one(r, batch, move);
+      }
+    } catch (e) {
+      console.error("whatsapp, answering:", e instanceof Error ? e.message : "unknown error");
+      // Someone in the office picks it up, rather than nobody.
+      await move({ p_status: "waiting", p_human: true, p_release: true }).catch(() => null);
+      return;
+    }
+    const left = await move({ p_release: true });
+    // Something can arrive in the moment before letting go.
+    if (!left || quiet(left) || !waitingFor(left).length) return;
+  }
+}
+
+/** The next thing to deal with: one tap or file, or several typed messages in a row. */
+function take(r: Row): ChatMessage[] {
+  const list = waitingFor(r);
+  if (!list.length || !typed(list[0])) return list.slice(0, 1);
+  const end = list.findIndex((m) => !typed(m));
+  return end < 0 ? list : list.slice(0, end);
+}
+
+async function one(r: Row, batch: ChatMessage[], move: (v: object) => Promise<Row | undefined>) {
+  const shop = await shopfront(r);
+  const m = batch.at(-1)!, text = batch.map((b) => b.text).filter(Boolean).join("\n").slice(-MAX_MESSAGE);
+  const cart = r.cart ?? undefined;
+  let reading: Reading | undefined;
+  if (typed(m) && text && needsReading(cart, text)) reading = await readWithAI(text, shop.products, cart?.items ?? []).catch((e) => {
+    console.error("whatsapp, reading:", e instanceof Error ? e.message : "unknown error");
+    const { party, channel, items } = parseMessage(text, { customers: [], markets: [] });
+    return { party, channel, items, missed: [] };
+  });
+  const step = next(cart, { pick: m.pick, text: m.place ? "" : text, kind: typed(m) ? undefined : m.kind, place: m.place && { ...m.place, label: m.text }, reading }, shop);
+  const out = await sendAll({ sender: r.sender, phone: r.phone }, step.out);
+  const failed = out.some((o) => o.failed);
+  const saved = await move({ p_seen: batch.map((b) => b.id), p_out: out, p_cart: step.cart, p_status: failed && step.status !== "dismissed" ? "waiting" : step.status, p_human: failed || step.human });
+  // An order counts as placed even when our thank-you did not get through.
+  if (step.tell || failed) await tellOwners(r, step, shop, step.tell ?? "person");
+  return saved;
+}
+
+async function shopfront(r: Row): Promise<Shopfront> {
+  const db = adminClient(), since = new Date(Date.now() - 3 * 864e5).toISOString();
+  const [products, settings, markets, before] = await Promise.all([
+    db.from("products").select("*").order("sort"),
+    db.from("settings").select("*").single(),
+    db.from("markets").select("phone").is("deleted_at", null).neq("phone", ""),
+    db.from("requests").select("id").eq("sender", r.sender).eq("status", "ordered").gt("updated_at", since).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  if (products.error || settings.error || markets.error) throw new Error("reading the menu");
+  const { data: last } = before.data ? await db.from("orders").select("*").eq("id", before.data.id).is("deleted_at", null).maybeSingle() : { data: null };
+  const order = last && fromRow("orders", last), shop = toShop(settings.data);
+  const wholesale = markets.data.some((m) => samePhone(m.phone, r.phone));
+  return {
+    name: /^[\p{L}'-]{2,20}/u.exec(r.name.trim())?.[0] ?? "",
+    products: products.data.map((p) => ({ id: p.id, name: p.name, price: wholesale ? p.wholesale_price : p.retail_price })),
+    wholesale, areas: shop.areas, bank: Boolean(shop.bank.trim()), link: linksReady(),
+    ...(order && { recent: { id: order.id, owed: balanceOf(order), pay: order.delivery?.pay, how: order.delivery?.how, stage: order.stage } }),
+  };
+}
+
+/** Never stops the customer getting their answer. */
+async function tellOwners(r: Row, step: Step, shop: Shopfront, about: "order" | "person" | "receipt") {
+  const db = adminClient(), c = step.cart, name = r.name || r.phone;
+  const items = c.items.flatMap((i) => { const p = shop.products.find((x) => x.id === i.productId); return p ? [{ name: p.name, qty: i.qty, unitPrice: p.price, amount: i.qty * p.price }] : []; });
+  const email = about === "order"
+    ? orderWaiting({ name, items, missed: [], site: SITE, fee: c.how === "delivery" ? c.area?.fee : undefined, where: c.how === "pickup" ? "They will collect it" : [c.area?.name, c.address].filter(Boolean).join(": "), pay: c.pay && PAY[c.pay] })
+    : needsPerson({ name, about, total: items.length ? orderTotal(items) : 0, site: SITE });
+  const { data: owners } = await db.from("profiles").select("id, email").eq("role", "owner").eq("active", true);
+  const sent = await Promise.all((owners ?? []).map((o) => send(o.email, email, { once: `whatsapp-${about}-${r.id}-${about === "order" ? c.round : 1}-${o.id}` })));
+  if (sent.some(Boolean)) await db.from("requests").update({ notified_at: new Date().toISOString() }).eq("id", r.id);
+}
