@@ -50,9 +50,14 @@ export interface Step {
   tell?: "order" | "person" | "receipt";
 }
 
-const MENU: [string, string] = ["menu", "See menu"], PERSON: [string, string] = ["person", "Talk to us"], AREAS: [string, string] = ["areas", "Delivery areas"];
+const MENU: [string, string] = ["menu", "See menu"], PERSON: [string, string] = ["person", "Talk to us"], AREAS: [string, string] = ["areas", "Delivery"];
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 export const PAY: Record<PayBy, string> = { cash: "Cash", bank: "Bank transfer in naira", link: "Online payment link" };
+
+/** What to call them. A title on its own is not a name. */
+export const firstName = (name: string) => /^[\p{L}'-]{2,20}/u.exec(name.trim().replace(/^(?:(?:dr|mr|mrs|ms|miss|prof|engr|pastor|sir|chief|alhaji|alhaja)\b\.?\s*)+/i, ""))?.[0] ?? "";
+/** Every area costs nothing, so nobody has to choose one. */
+const free = (s: Shopfront) => s.areas.every((a) => !a.fee);
 
 /* The basket */
 const lines = (c: Cart, s: Shopfront) => c.items.flatMap((i) => { const p = s.products.find((x) => x.id === i.productId); return p ? [{ ...i, name: p.name, unitPrice: p.price }] : []; });
@@ -64,6 +69,9 @@ const put = (c: Cart, id: string, qty: number): Cart => {
   const others = c.items.filter((i) => i.productId !== id);
   return { ...rest, items: qty > 0 ? (c.items.some((i) => i.productId === id) ? c.items.map((i) => (i.productId === id ? { ...i, qty } : i)) : [...others, { productId: id, qty }]) : others };
 };
+
+/** The number they were asked for. Then the next product they wanted, if there was one. */
+const answered = (c: Cart, qty: number): Cart => { const [asking, ...later] = c.later ?? []; return { ...put(c, c.asking!, qty), later: later.length ? later : undefined, ...(asking && { asking }) }; };
 
 /* Questions */
 const welcome = (s: Shopfront): Out => ({
@@ -85,14 +93,14 @@ const areaList = (s: Shopfront) => s.areas.map((a) => `• ${a.name}: *${lira(a.
 const review = (c: Cart, s: Shopfront): Out => ({
   text: [
     `*Please check your order*\n${basket(c, s)}`,
-    c.how === "delivery" ? `Delivery to ${c.area!.name}: ${lira(feeOf(c))}` : `Collect from: ${ADDRESS}`,
+    c.how === "delivery" ? `Delivery${c.area ? ` to ${c.area.name}` : ""}: ${feeOf(c) ? lira(feeOf(c)) : "free"}` : `Collect from: ${ADDRESS}`,
     ...(c.how === "delivery" ? [`Bring it to: ${cut(c.address!, 300)}`] : []),
     `Payment: ${PAY[c.pay!]}`,
     `Total: *${lira(totalOf(c, s))}*`,
   ].join("\n\n"),
   buttons: [["place", "Send order"], ["change", "Change it"], ["cancel", "Cancel"]],
 });
-const ready = (c: Cart, s: Shopfront) => Boolean(c.checkout && !c.asking && lines(c, s).length && c.how && c.pay && (c.how === "pickup" || (c.area && c.address && !c.door)));
+const ready = (c: Cart, s: Shopfront) => Boolean(c.checkout && !c.asking && lines(c, s).length && c.how && c.pay && (c.how === "pickup" || ((c.area || free(s)) && c.address && !c.door)));
 /** Whatever is still missing, in order. */
 function ask(c: Cart, s: Shopfront): Out {
   if (c.asking) return howMany(c.asking, s);
@@ -100,9 +108,9 @@ function ask(c: Cart, s: Shopfront): Out {
   if (!c.checkout) return summary(c, s);
   if (!c.how) return { text: "Should we bring it to you, or will you collect it?", buttons: [["delivery", "Delivery"], ["pickup", "I will collect"]] };
   if (c.how === "delivery") {
-    if (!c.area) return { text: "Where in Northern Cyprus are you? Choose your area to see the delivery fee.", list: { button: "Choose area", rows: [...s.areas.slice(0, 9).map((a) => ({ id: `a:${a.id}`, title: cut(a.name, 24), note: cut([lira(a.fee), a.places].filter(Boolean).join(". "), 72) })), { id: "a:else", title: "Somewhere else", note: "We will tell you if we can come, and the fee" }] } };
-    if (c.door) return { text: "Got your location. What is the building name, floor and door number? Add anything that helps us find you." };
-    if (!c.address) return { askPlace: true, text: "Where exactly should we bring it? Type the street, building and door number, or tap below to send your location." };
+    if (!c.area && !free(s)) return { text: "Where in Northern Cyprus are you? Choose your area to see the delivery fee.", list: { button: "Choose area", rows: [...s.areas.slice(0, 9).map((a) => ({ id: `a:${a.id}`, title: cut(a.name, 24), note: cut([lira(a.fee), a.places].filter(Boolean).join(". "), 72) })), { id: "a:else", title: "Somewhere else", note: "We will tell you if we can come, and the fee" }] } };
+    if (c.door) return { text: `${c.place ? "Got your location. What is" : "Thank you. Please also send"} the building name, floor and door number${c.place ? "?" : "."} Add anything that helps us find you.` };
+    if (!c.address) return { askPlace: true, text: `${free(s) ? "Delivery is free. " : ""}Where exactly should we bring it? Type the ${c.area ? "" : "area, "}street, building and door number, or tap below to send your location.` };
   }
   if (!c.pay) return { text: "How would you like to pay?", buttons: [["pay:cash", c.how === "pickup" ? "Cash when I collect" : "Cash on delivery"], ...(s.bank ? [["pay:bank", "Bank transfer (₦)"] as [string, string]] : []), ...(s.link ? [["pay:link", "Pay online"] as [string, string]] : [])] };
   return review(c, s);
@@ -121,12 +129,42 @@ const COMMANDS: [RegExp, string][] = [
 ];
 const command = (t: string) => COMMANDS.find(([r]) => r.test(t.toLowerCase().replace(/[.!?]/g, "").trim()))?.[1];
 /** An address is taken as typed, unless it is plainly a question. */
-const wantsAddress = (c: Cart) => Boolean(c.checkout && c.how === "delivery" && c.area && (c.door || !c.address) && !c.asking && !c.placed);
+const wantsAddress = (c: Cart, s: Shopfront) => Boolean(c.checkout && c.how === "delivery" && (c.area || free(s)) && (c.door || !c.address) && !c.asking && !c.placed);
+/** An area or a building alone is not enough to find a door. */
+const vague = (t: string) => !/\d/.test(t) && t.split(/\s+/).length < 4;
+const plainWords = (t: string) => t.toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, " ").trim();
+/** The area they typed instead of choosing it from the list, when it can only be one. */
+function areaIn(text: string, s: Shopfront) {
+  const t = ` ${plainWords(text)} `;
+  const hits = s.areas.filter((a) => `${a.name},${a.places}`.replace(/\b(also|and)\b/gi, ",").split(/[,()]/).map(plainWords).some((n) => {
+    const at = n.length > 2 ? t.indexOf(` ${n} `) : -1;
+    // Girne Kapi and Girne Caddesi are in Lefkosa, not in Girne.
+    return at >= 0 && !/^(kapi|cad|caddesi|cd|sok|sokak|sk|street|road|avenue|yolu)\b/.test(t.slice(at + n.length + 2));
+  }));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+/** Many people type an answer instead of tapping it. This gives the button their words stand for. */
+function typedAnswer(c: Cart, s: Shopfront, text: string): string | undefined {
+  const t = text.toLowerCase().replace(/[.!,]/g, " ").replace(/\b(please|pls|abeg|i want|i will|i'?ll|by|with|it|the)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (!c.items.length || c.asking || c.placed || text.includes("?") || t.split(" ").length > 4 || /^(how|do|does|is|what|can|when|where|why)\b/.test(t)) return;
+  const yes = /^(yes|yeah|yep|yes o|ok|okay|sure|correct|confirm|go ahead|proceed)$/.test(t);
+  if (!c.checkout) return yes || /^(no thanks|no thank you|that'?s all|nothing else|that is all)$/.test(t) ? "checkout" : undefined;
+  if (!c.how) return /\b(collect|pick ?up|pick)\b/.test(t) ? "pickup" : /\b(deliver|delivery|bring)\b/.test(t) ? "delivery" : undefined;
+  if (c.how === "delivery" && !c.area && !free(s)) { const a = areaIn(text, s); return a && plainWords(text).length < 30 && !/\d/.test(text) ? `a:${a.id}` : undefined; }
+  if (wantsAddress(c, s)) return;
+  if (!c.pay) return /\bcash\b/.test(t) ? "pay:cash" : s.bank && /\b(transfer|bank)\b/.test(t) ? "pay:bank" : s.link && /\b(online|link|card)\b/.test(t) ? "pay:link" : undefined;
+  return yes || /^send( order)?$/.test(t) ? "place" : undefined;
+}
+/** Where to bring it, typed straight after "bring it or collect". */
+const saysWhere = (c: Cart, s: Shopfront, text: string) => Boolean(c.checkout && !c.how && c.items.length && !c.asking && !c.placed && !text.includes("?") && areaIn(text, s));
+/** They were asked for their area and typed something. */
+const wantsArea = (c: Cart, s: Shopfront) => Boolean(c.checkout && c.how === "delivery" && !c.area && !free(s) && !c.asking && !c.placed);
 /** Whether the AI has to read this, or the words are enough. */
-export function needsReading(cart: Cart | undefined, text: string) {
+export function needsReading(cart: Cart | undefined, text: string, s: Shopfront) {
   const c = cart ?? EMPTY;
-  if (command(text) || (c.asking && numberIn(text) !== undefined)) return false;
-  return !(wantsAddress(c) && text.trim().length >= 4 && !text.includes("?"));
+  if (command(text) || typedAnswer(c, s, text) || (c.asking && numberIn(text) !== undefined)) return false;
+  if (saysWhere(c, s, text) || (wantsArea(c, s) && areaIn(text, s) && !text.includes("?"))) return false;
+  return !(wantsAddress(c, s) && text.trim().length >= 4 && !text.includes("?"));
 }
 
 export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
@@ -151,7 +189,7 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
   }
 
   const text = said.text?.trim() ?? "";
-  const pick = said.pick ?? command(text);
+  const pick = said.pick ?? command(text) ?? typedAnswer(c, s, text);
   if (pick) {
     if (pick === "person") return person("person");
     if (c.placed) {
@@ -160,19 +198,23 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
       return { cart: c, out: [HELD] };
     }
     if (pick === "hello") return c.items.length || c.asking ? go(c) : { cart: c, out: [welcome(s)], status: "chatting" };
-    if (pick === "menu") return { cart: { ...c, asking: undefined, checkout: false }, out: [menu(s)], status: "chatting" };
-    if (pick === "areas") return { cart: c, out: [{ text: `*Delivery fees*\n${cut(areaList(s), 800)}\n\nSomewhere else? Tap Talk to us. You can also collect from ${ADDRESS}, at any hour.`, buttons: c.items.length ? [["checkout", "Continue"], MENU, PERSON] : [MENU, PERSON] }], status: "chatting" };
+    if (pick === "menu") return { cart: { ...c, asking: undefined, later: undefined, checkout: false }, out: [menu(s)], status: "chatting" };
+    // With something in the basket, the question they were on comes straight after.
+    if (pick === "areas" && (free(s) || c.items.length)) return say(free(s) ? `Delivery is free.${c.items.length ? "" : ` You can also collect from ${ADDRESS}, at any hour.`}` : `*Delivery fees*\n${cut(areaList(s), 800)}`);
+    if (pick === "areas") return { cart: c, out: [{ text: `*Delivery fees*\n${cut(areaList(s), 800)}\n\nSomewhere else? Tap Talk to us. You can also collect from ${ADDRESS}, at any hour.`, buttons: [MENU, PERSON] }], status: "chatting" };
     // Buttons on an older message, after the order went through.
     if (!c.items.length && !c.asking && ["place", "change", "cancel"].includes(pick)) return s.recent && s.recent.stage !== "done" ? { cart: c, out: [{ text: `${progress(s.recent)} To change anything, talk to us.`, buttons: [PERSON, MENU] }], status: "chatting" } : go(c);
     const [kind, id, n] = pick.split(":");
-    if (kind === "p" && s.products.some((p) => p.id === id)) return go({ ...c, asking: id, checkout: false });
-    if (kind === "q" && s.products.some((p) => p.id === id) && Number(n) > 0 && Number(n) <= MOST) return go(put(c, id, Number(n)));
+    if (kind === "p" && s.products.some((p) => p.id === id)) return go({ ...c, asking: id, later: undefined, checkout: false });
+    if (kind === "q" && s.products.some((p) => p.id === id) && Number(n) > 0 && Number(n) <= MOST) return go(c.asking === id ? answered(c, Number(n)) : put(c, id, Number(n)));
     if (pick === "clear") return { cart: EMPTY, out: [menu(s)], status: "chatting" };
     if (pick === "cancel") return bye("No problem, nothing was ordered. Write to us any time.");
     if (!lines(c, s).length) return go(c);
-    if (pick === "checkout") return go({ ...c, asking: undefined, checkout: true });
+    if (pick === "checkout") return go({ ...c, asking: undefined, later: undefined, checkout: true });
     if (pick === "change") return go({ ...c, checkout: false, pay: undefined });
     if (pick === "pickup" || pick === "delivery") return go({ ...c, checkout: true, how: pick, pay: c.how === pick ? c.pay : undefined });
+    // From a list sent before delivery became free.
+    if (pick === "a:else" && free(s)) return go({ ...c, checkout: true, how: "delivery" });
     if (pick === "a:else") return person("area", "Please send your location or full address here. Someone will tell you whether we can bring it, and what it costs.", { ...c, checkout: true, how: "delivery", area: undefined });
     const area = kind === "a" && s.areas.find((a) => a.id === id);
     // A new area means a new address.
@@ -188,8 +230,9 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
 
   // Typed words.
   const n = numberIn(text);
-  if (c.asking && n !== undefined) return n > MOST ? person("person", "That is a big order! Someone from Akara Spot will answer you here to arrange it.", put(c, c.asking, n)) : go(put(c, c.asking, n));
-  if (wantsAddress(c) && !needsReading(c, text)) return go({ ...c, address: cut([c.address, text].filter(Boolean).join(", "), 400), door: undefined });
+  if (c.asking && n !== undefined) return n > MOST ? person("person", "That is a big order! Someone from Akara Spot will answer you here to arrange it.", put(c, c.asking, n)) : go(answered(c, n));
+  if (wantsAddress(c, s) && !needsReading(c, text, s)) return go({ ...c, area: c.area ?? areaIn(text, s), address: cut([c.address, text].filter(Boolean).join(", "), 400), door: !c.door && vague(text) ? true : undefined });
+  if (saysWhere(c, s, text) || (wantsArea(c, s) && !needsReading(c, text, s))) return go({ ...c, how: "delivery", area: areaIn(text, s), address: cut(text, 400), door: vague(text) ? true : undefined });
 
   const r = said.reading;
   const found = r?.items.filter((i) => s.products.some((p) => p.id === i.productId)) ?? [];
@@ -197,14 +240,16 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
     if (r?.wants === "person") return person("person");
     return { cart: c, out: [found.length ? { ...HELD, text: "We already have your order. To change it, tap Change it first." } : HELD] };
   }
-  if (found.length) {
+  const unsure = (r?.unsure ?? []).filter((id) => s.products.some((p) => p.id === id));
+  if (found.length || unsure.length) {
     let cart = c;
     for (const i of found) cart = put(cart, i.productId, Math.min(9999, i.more ? (cart.items.find((x) => x.productId === i.productId)?.qty ?? 0) + i.qty : i.qty));
     // A shop we do not know may pay a different price, and so may a very big order.
     if ((r!.channel === "market" && !s.wholesale) || cart.items.some((i) => i.qty > MOST)) return person("market", "Thank you! For shops, markets and big orders, someone will confirm your price here soon.", cart);
     const missed = r!.missed.length ? [{ text: `Sorry, we could not add: ${r!.missed.map((m) => cut(m, 80)).join(", ")}.` }] : [];
-    return go({ ...cart, checkout: false }, ...missed);
+    return go({ ...cart, checkout: false, ...(unsure.length && { asking: unsure[0], later: unsure.length > 1 ? unsure.slice(1) : undefined }) }, ...missed);
   }
+  if (r?.missed.length && ["order", "menu", "none"].includes(r.wants ?? "none")) return say(`Sorry, we do not have ${r.missed.map((m) => cut(m, 80)).join(", ")}.`);
   switch (r?.wants) {
     case "person": return person("person");
     case "menu": return { cart: { ...c, asking: undefined, checkout: false }, out: [menu(s)], status: "chatting" };
@@ -216,11 +261,11 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
     case "thanks": return c.items.length ? go(c, { text: "You are welcome!" }) : bye("You are welcome! Write to us any time.");
     case "cancel": return s.recent && !c.items.length ? next(was, { pick: "cancel" }, s) : bye("No problem, nothing was ordered. Write to us any time.");
   }
-  if (r?.missed.length) return say(`Sorry, we do not have ${r.missed.map((m) => cut(m, 80)).join(", ")}.`);
   if (fresh || r?.wants === "hello") return c.items.length || c.asking ? go(c) : { cart: c, out: [welcome(s)], status: "chatting" };
+  if (wantsArea(c, s)) return go(c, { text: "Please choose the closest area from the list. If yours is not there, choose Somewhere else." });
   const misses = (was?.misses ?? 0) + 1;
   if (misses > 1) return { cart: { ...c, misses }, out: [{ text: "Sorry, I still did not understand. Would you like someone from Akara Spot to answer?", buttons: [PERSON, MENU] }], status: "chatting" };
-  return go({ ...c, misses }, { text: "Sorry, I did not understand that." });
+  return go({ ...c, misses }, { text: c.checkout && !c.how && !c.asking && c.items.length ? "Please tap *Delivery* or *I will collect* first. If it is delivery, we will then ask where." : "Sorry, I did not understand that." });
 }
 
 /** Kept with the basket, so the office approves the prices the customer saw. */

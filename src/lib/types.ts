@@ -168,6 +168,8 @@ export interface Cart {
   items: { productId: string; qty: number }[];
   /** Waiting for a number of this product. */
   asking?: string;
+  /** Products to ask about after that one. */
+  later?: string[];
   checkout?: boolean;
   how?: "delivery" | "pickup";
   area?: Area;

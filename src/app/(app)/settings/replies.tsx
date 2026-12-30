@@ -49,6 +49,7 @@ export function Replies() {
             ))}
           </ul>
           {areas.length < MOST && <Button size="sm" onClick={() => change([...areas, { id: crypto.randomUUID().slice(0, 8), name: "", places: "", fee: 0 }])}><Plus {...icon} />Add area</Button>}
+          {areas.length > 0 && areas.every((a) => !a.fee) && <p className="mt-2 text-[13px] text-ink-3">Every fee is zero, so customers are told delivery is free and are not asked for their area</p>}
           {error && <p role="alert" className="mt-2 text-[13px] text-bad">{error}</p>}
         </fieldset>
         <Field label="Bank details for transfers in naira" optional hint="Sent only after you approve an order. Leave empty to stop offering bank transfer">

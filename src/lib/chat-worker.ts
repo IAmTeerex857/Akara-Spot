@@ -1,7 +1,7 @@
 import "server-only";
 import { MAX_MESSAGE, type Reading, readWithAI } from "@/lib/ai";
 import { balanceOf, orderTotal } from "@/lib/calc";
-import { type Shopfront, type Step, next, needsReading, PAY } from "@/lib/chat";
+import { type Shopfront, type Step, firstName, next, needsReading, PAY } from "@/lib/chat";
 import { canSend, sendAll, typing } from "@/lib/chat-send";
 import { needsPerson, orderWaiting } from "@/lib/email/messages";
 import { SITE, officeTeam, send } from "@/lib/email/send";
@@ -77,7 +77,7 @@ async function one(r: Row, batch: ChatMessage[], move: (v: object) => Promise<Ro
   const m = batch.at(-1)!, text = batch.map((b) => b.text).filter(Boolean).join("\n").slice(-MAX_MESSAGE);
   const cart = r.cart ?? undefined;
   let reading: Reading | undefined;
-  if (typed(m) && text && needsReading(cart, text)) reading = await readWithAI(text, shop.products, cart?.items ?? []).catch((e) => {
+  if (typed(m) && text && needsReading(cart, text, shop)) reading = await readWithAI(text, shop.products, cart?.items ?? []).catch((e) => {
     console.error("whatsapp, reading:", e instanceof Error ? e.message : "unknown error");
     const { party, channel, items } = parseMessage(text, { customers: [], markets: [] });
     return { party, channel, items, missed: [] };
@@ -104,7 +104,7 @@ async function shopfront(r: Row): Promise<Shopfront> {
   const order = last && fromRow("orders", last), shop = toShop(settings.data);
   const wholesale = markets.data.some((m) => samePhone(m.phone, r.phone));
   return {
-    name: /^[\p{L}'-]{2,20}/u.exec(r.name.trim())?.[0] ?? "",
+    name: firstName(r.name),
     products: products.data.map((p) => ({ id: p.id, name: p.name, price: wholesale ? p.wholesale_price : p.retail_price })),
     wholesale, areas: shop.areas, bank: Boolean(shop.bank.trim()), link: linksReady(),
     ...(order && { recent: { id: order.id, owed: balanceOf(order), pay: order.delivery?.pay, how: order.delivery?.how, stage: order.stage } }),

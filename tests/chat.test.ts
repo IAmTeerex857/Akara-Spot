@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Reading } from "../src/lib/ai.ts";
-import { type Out, type Said, type Shopfront, needsReading, next, update } from "../src/lib/chat.ts";
+import { type Out, type Said, type Shopfront, firstName, needsReading, next, update } from "../src/lib/chat.ts";
 import type { Cart } from "../src/lib/types.ts";
 import { failures, incoming, payload } from "../src/lib/whatsapp.ts";
 
@@ -10,7 +10,7 @@ const shop: Shopfront = {
   products: [["agege", "Agege Bread", 140], ["egg", "Egg Roll", 500], ["meat", "Meat Pie", 800]].map(([id, name, price]) => ({ id: id as string, name: name as string, price: price as number })),
   areas: [{ id: "centre", name: "City centre", places: "Old city", fee: 50 }, { id: "girne", name: "Girne", places: "", fee: 400 }],
 };
-const read = (v: Partial<Reading>): Said => ({ text: "words", reading: { party: "", channel: "direct", items: [], missed: [], wants: "none", ...v } });
+const read = ({ text = "words", ...v }: Partial<Reading> & { text?: string }): Said => ({ text, reading: { party: "", channel: "direct", items: [], missed: [], wants: "none", ...v } });
 const all: Out[] = [];
 /** Plays a whole chat and returns the last step. */
 const play = (said: Said[], s = shop, start?: Cart) => { let cart = start, step!: ReturnType<typeof next>; for (const x of said) { step = next(cart, x, s); cart = step.cart; all.push(...step.out); } return step; };
@@ -91,7 +91,7 @@ test("questions get fixed answers, and the order carries on", () => {
 });
 test("the AI is only asked when the words are not enough", () => {
   const place: Cart = { items: [{ productId: "agege", qty: 2 }], checkout: true, how: "delivery", area: shop.areas[0] };
-  assert.deepEqual([needsReading({ items: [], asking: "agege" }, "12"), needsReading({ items: [] }, "12"), needsReading(place, "Flat 3, Blue Building"), needsReading(place, "how much is it?"), needsReading(place, "cancel"), needsReading(undefined, "Menu!"), needsReading(undefined, "Good evening"), needsReading(undefined, "Hi, 2 bread")], [false, true, false, true, false, false, false, true]);
+  assert.deepEqual([needsReading({ items: [], asking: "agege" }, "12", shop), needsReading({ items: [] }, "12", shop), needsReading(place, "Flat 3, Blue Building", shop), needsReading(place, "how much is it?", shop), needsReading(place, "cancel", shop), needsReading(undefined, "Menu!", shop), needsReading(undefined, "Good evening", shop), needsReading(undefined, "Hi, 2 bread", shop)], [false, true, false, true, false, false, false, true]);
   assert.match(next(undefined, { text: "Hello" }, shop).out[0].text, /Welcome/);
 });
 test("updates say what is owed and how to pay it", () => {
@@ -127,3 +127,46 @@ test("every message fits what WhatsApp allows", () => {
     assert.ok((o.list?.button.length ?? 0) <= 20 && (o.link?.label.length ?? 0) <= 20);
   }
 });
+
+const areas = [{ id: "centre", name: "City centre", places: "Old city, Yenişehir", fee: 50 }, { id: "gonyeli", name: "Gönyeli, Near East Uni", places: "Gönyeli and Near East University (YDÜ)", fee: 120 }, { id: "girne", name: "Girne", places: "Kyrenia town", fee: 400 }];
+const paid = { ...shop, areas }, free = { ...shop, areas: areas.map((a) => ({ ...a, fee: 0 })) };
+/** Typed words the AI is not needed for. */
+const type = (...t: string[]): Said[] => t.map((text) => ({ text }));
+test("wanting something without a number is asked how many", () => {
+  const one = play([read({ unsure: ["agege"], wants: "order" })]);
+  assert.match(last(one).text, /Agege Bread[\s\S]*How many/); assert.equal(one.out.length, 1);
+  const two = play([read({ items: [{ productId: "egg", qty: 1 }], unsure: ["agege", "meat"] }), ...type("2")]);
+  assert.match(last(two).text, /Meat Pie[\s\S]*How many/);
+  const done = next(two.cart, { pick: "q:meat:3" }, shop);
+  assert.match(last(done).text, /1 × Egg Roll[\s\S]*2 × Agege Bread[\s\S]*3 × Meat Pie/); assert.equal(done.cart.asking, undefined);
+});
+test("free delivery never asks for an area or shows fees", () => {
+  const start = play([read({ items: [{ productId: "agege", qty: 1 }] }), ...tap("checkout")], free);
+  const q = next(start.cart, read({ wants: "delivery" }), free);
+  assert.equal(q.out[0].text, "Delivery is free."); assert.match(last(q).text, /bring it to you, or will you collect/);
+  const at = play(tap("delivery"), free, q.cart); assert.match(last(at).text, /^Delivery is free\. Where exactly/);
+  const r = play([...type("Near east university \nLodgeman 22"), ...tap("pay:cash")], free, at.cart);
+  assert.match(last(r).text, /Delivery to Gönyeli, Near East Uni: free[\s\S]*Lodgeman 22[\s\S]*Total: \*₺140\*/); assert.equal(next(r.cart, { pick: "place" }, free).tell, "order");
+  // Somewhere we have never listed is free too, and a town alone is not enough to find them.
+  const far = play(type("Famagusta"), free, at.cart); assert.match(last(far).text, /door number/);
+  assert.match(last(play(type("Blue flats, door 4", "cash"), free, far.cart)).text, /Delivery: free\n\nBring it to: Famagusta, Blue flats, door 4/);
+  assert.match(last(play(tap("a:else"), free, start.cart)).text, /Where exactly/);
+  assert.match(last(next(undefined, { pick: "areas" }, free)).text, /^Delivery is free\. You can also collect/);
+});
+test("typed answers count like buttons", () => {
+  const start = play([read({ items: [{ productId: "agege", qty: 1 }] }), ...type("ok")], paid);
+  assert.match(last(start).text, /bring it to you/);
+  assert.equal(play(type("I will collect", "cash", "yes"), paid, start.cart).tell, "order");
+  assert.equal(play(type("pick up", "bank transfer"), paid, start.cart).cart.pay, "bank");
+  const where = play(type("delivery please"), paid, start.cart); assert.match(last(where).text, /Choose your area/);
+  const near = play(type("Near east university Lodgeman 22"), paid, where.cart); assert.deepEqual([near.cart.area?.id, near.cart.address], ["gonyeli", "Near east university Lodgeman 22"]); assert.match(last(near).text, /How would you like to pay/);
+  assert.equal(play(type("Near east university Lodgeman 22"), paid, start.cart).cart.area?.id, "gonyeli");
+  assert.match(last(play(type("gonyeli"), paid, where.cart)).text, /Where exactly/);
+  // Too wide to charge for, so they choose. A street named after a town is not that town.
+  for (const t of ["Lefkoşa", "Girne Kapı 14"]) { const s = next(where.cart, read({ text: t }), paid); assert.equal(s.cart.area, undefined); assert.match(s.out[0].text, /closest area/); }
+  assert.deepEqual([needsReading(start.cart, "how much is delivery", paid), needsReading(start.cart, "delivery?", paid), needsReading(start.cart, "bring it", paid)], [true, true, false]);
+});
+test("food we do not sell gets a clear no", () => assert.match(play([read({ missed: ["small chops"], wants: "menu" })]).out[0].text, /do not have small chops/));
+test("a town typed too early gets a pointer, not a shrug", () => assert.match(play([read({ items: [{ productId: "agege", qty: 1 }] }), ...tap("checkout"), read({ text: "Lefkoşa" })]).out[0].text, /tap \*Delivery\*/));
+test("a title is not a name", () => assert.deepEqual(["Dr", "Dr. Amaka Obi", "Mrs Bello", "Drew", "Lightt"].map(firstName), ["", "Amaka", "Bello", "Drew", "Lightt"]));
+test("the new words fit in WhatsApp's limits too", () => { for (const o of all) { assert.ok(o.text.length <= (o.buttons || o.list || o.image ? 1024 : 4096)); for (const [, l] of o.buttons ?? []) assert.ok(l.length <= 20); } });
