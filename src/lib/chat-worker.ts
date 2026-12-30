@@ -1,7 +1,7 @@
 import "server-only";
 import { MAX_MESSAGE, type Reading, readWithAI } from "@/lib/ai";
 import { balanceOf, orderTotal } from "@/lib/calc";
-import { type Before, type Shopfront, type Step, PAY, firstName, needsReading, next, reminder } from "@/lib/chat";
+import { type Before, type Shopfront, type Step, PAY, firstName, needsReading, next, reminder, soFar } from "@/lib/chat";
 import { canSend, sendAll, typing } from "@/lib/chat-send";
 import { needsPerson, orderWaiting } from "@/lib/email/messages";
 import { SITE, officeTeam, send } from "@/lib/email/send";
@@ -91,7 +91,7 @@ async function one(r: Row, batch: ChatMessage[], move: (v: object) => Promise<Ro
   const m = batch.at(-1)!, text = batch.map((b) => b.text).filter(Boolean).join("\n").slice(-MAX_MESSAGE);
   const cart = r.cart ?? undefined;
   let reading: Reading | undefined;
-  if (typed(m) && text && needsReading(cart, text, shop)) reading = await readWithAI(text, shop.products, cart?.items ?? []).catch((e) => {
+  if (typed(m) && text && needsReading(cart, text, shop)) reading = await readWithAI(text, shop.products, cart?.items ?? [], soFar(cart, shop)).catch((e) => {
     console.error("whatsapp, reading:", e instanceof Error ? e.message : "unknown error");
     const { party, channel, items } = parseMessage(text, { customers: [], markets: [] });
     return { party, channel, items, missed: [] };
