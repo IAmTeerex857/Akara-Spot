@@ -205,6 +205,12 @@ export async function setWaiting(id: string, waiting: boolean) {
   if (error) return fail(error);
   apply({ table: "requests", row: data });
 }
+/** Hands a chat to the helper, or takes it over. */
+export async function setHelper(id: string, on: boolean) {
+  const { data, error } = await supabase().rpc("set_request_helper", { p_id: id, p_on: on });
+  if (error) return fail(error);
+  apply({ table: "requests", row: data });
+}
 export async function setDeleted(c: Collection, id: string, deleted: boolean) {
   const { data, error } = await supabase().from(c).update({ deleted_at: deleted ? new Date().toISOString() : null }).eq("id", id).select().single();
   if (error) return fail(error);

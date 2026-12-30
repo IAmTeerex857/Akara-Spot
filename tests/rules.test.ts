@@ -7,7 +7,7 @@ import { PRODUCTS, seed } from "./fixtures/sample.ts";
 import { orderWaiting, welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
 import { render } from "../src/lib/email/template.ts";
 import { compact, format, rateOf, readRates } from "../src/lib/money.ts";
-import { draftOf, messageText } from "../src/lib/requests.ts";
+import { draftOf, labelOf, messageText, needsYou, peopleIn } from "../src/lib/requests.ts";
 import { incoming, signed } from "../src/lib/whatsapp.ts";
 import { createHmac } from "node:crypto";
 import { fromBachs, priceOf } from "../src/lib/bachs.ts";
@@ -129,7 +129,7 @@ test("WhatsApp deliveries become plain messages", () => {
   for (const junk of [null, {}, { entry: 5 }, { entry: [{ changes: [{ field: "messages" }] }] }, delivery([{ id: 5 }]), { entry: [{ changes: [{ field: "messages", value: { statuses: [{}] } }] }] }]) assert.deepEqual(incoming(junk), []);
 });
 test("a request becomes a draft order for the right person", () => {
-  const r = { id: "r", createdAt: 0, phone: "+234 803 000 1111", name: "Ada", status: "waiting" as const, human: false, messages: [{ id: "1", kind: "text", text: "2 bread", at: "" }, { id: "2", kind: "audio", text: "", at: "" }] };
+  const r = { id: "r", sender: "s", createdAt: 0, phone: "+234 803 000 1111", name: "Ada", status: "waiting" as const, human: false, messages: [{ id: "1", kind: "text", text: "2 bread", at: "" }, { id: "2", kind: "audio", text: "", at: "" }] };
   const known = { customers: [], markets: [{ ...db.markets[0], phone: "0803 000 1111" }] };
   assert.equal(messageText(r), "2 bread\nVoice note");
   assert.deepEqual([draftOf(r, known).partyId, draftOf(r, known).channel, draftOf(r, known).items], [db.markets[0].id, "market", [{ productId: "agege", qty: 2 }]]);
@@ -162,4 +162,16 @@ test("a paste with an order on each line", () => {
   assert.deepEqual(t("[30/12, 14:02] Amaka: 2 bread\nand 1 egg roll\n[30/12, 14:03] Amaka: make it 3 bread\n[30/12, 14:05] +90 533 000 00 00: 5 pies"), [["Amaka", "2 bread\nand 1 egg roll\nmake it 3 bread"], ["", "5 pies"]]);
   assert.deepEqual(t("[30/12/2026, 14:02:11] Bola: 2 bread\n[2:05 PM, 12/30/2026] Chidi O: 4 pies"), [["Bola", "2 bread"], ["Chidi O", "4 pies"]]);
   assert.deepEqual(t(" \n "), []);
+});
+
+test("chats are grouped by person, with a label for where they stand", () => {
+  const now = Date.parse("2026-12-30T12:00:00Z"), msg = (min: number, out = false) => ({ id: String(min), kind: "text", text: "hi", at: new Date(now - min * 6e4).toISOString(), ...(out && { out }) });
+  const r = (v: object) => ({ id: "r", sender: "a", phone: "", name: "Ada", createdAt: 1, status: "chatting", human: false, messages: [msg(5)], ...v }) as Parameters<typeof labelOf>[0];
+  const is = (v: object) => labelOf(r(v), now).text, basket = { items: [{ productId: "agege", qty: 1 }] };
+  assert.deepEqual([is({}), is({ cart: basket, messages: [msg(70)] }), is({ messages: [msg(70)] }), is({ status: "ordered" }), is({ status: "dismissed" })], ["Still choosing", "Stopped halfway", "Went quiet", "Ordered", "Set aside"]);
+  assert.deepEqual([is({ status: "waiting", cart: { ...basket, placed: true } }), is({ status: "waiting", human: true, cart: { ...basket, need: "person" } }), is({ status: "waiting", human: true, cart: { items: [], need: "receipt" } }), is({ status: "waiting", human: true, cart: basket, messages: [msg(9), msg(5, true)] }), is({ status: "waiting" })], ["New order", "Needs a person", "Sent a receipt", "You answered", "New message"]);
+  // An order still needs approving after someone has written to them.
+  assert.ok(needsYou(r({ status: "waiting", human: true, cart: { ...basket, placed: true }, messages: [msg(5, true)] }))); assert.ok(!needsYou(r({})));
+  const p = peopleIn([r({ id: "new", createdAt: 3, messages: [msg(1)], status: "ordered" }), r({ id: "open", createdAt: 2 }), r({ id: "b", sender: "b", messages: [msg(2)] })]);
+  assert.deepEqual([p.length, p[0].sender, p[1].now.id, p[1].chats.map((c) => c.id)], [2, "b", "open", ["open", "new"]]);
 });

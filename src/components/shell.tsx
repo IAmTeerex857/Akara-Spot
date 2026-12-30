@@ -9,6 +9,7 @@ import { WhatsAppIcon } from "./whatsapp-icon";
 import { signOut } from "@/app/login/actions";
 import { useInstantPages } from "@/lib/instant";
 import { MeContext, homeOf, isOffice, mayOpen, useMe } from "@/lib/me";
+import { needsYou } from "@/lib/requests";
 import { DataContext, load, start, useData, useStore } from "@/lib/store";
 import { BUSINESS_TZ, formatDate, today } from "@/lib/dates";
 import { type Me, ROLES } from "@/lib/types";
@@ -108,7 +109,7 @@ function NavLink({ href, label, icon: I, active, count, onClick }: { href: strin
 
 function NavGroups({ path, onClick }: { path: string; onClick?: () => void }) {
   const { orders, requests } = useData();
-  const counts: Record<string, number> = { "/orders": orders.filter((o) => o.payment === "pending").length, "/whatsapp": requests.filter((r) => r.status === "waiting").length };
+  const counts: Record<string, number> = { "/orders": orders.filter((o) => o.payment === "pending").length, "/whatsapp": requests.filter(needsYou).length };
   const me = useMe();
   return (
     <>

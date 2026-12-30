@@ -109,7 +109,7 @@ async function tellOffice(id: string) {
     const p = products.data?.find((x) => x.id === productId);
     return p ? [{ name: p.name as string, qty, amount: qty * (draft.channel === "market" ? p.wholesale_price : p.retail_price) }] : [];
   });
-  const email = orderWaiting({ name: draft.party || request.name || request.phone, items, missed: draft.missed ?? [], site: SITE });
+  const email = orderWaiting({ name: draft.party || request.name || request.phone, items, missed: draft.missed ?? [], site: SITE, chat: id });
   const sent = await Promise.all(team.map((o) => send(o.email, email, { once: `whatsapp-${id}-${o.id}` })));
   // Nobody heard about it, so the next message from this person tries again.
   if (!sent.some(Boolean)) await db.from("requests").update({ notified_at: null }).eq("id", id);

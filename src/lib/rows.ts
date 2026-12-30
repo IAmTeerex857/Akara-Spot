@@ -15,7 +15,7 @@ const read = {
   drivers: (r: Row): Driver => ({ ...base(r), name: r.name, phone: r.phone }),
   routes: (r: Row): Route => ({ ...base(r), name: r.name, area: r.area, driverId: r.driver_id ?? undefined, stops: r.stops }),
   deliveries: (r: Row): Delivery => ({ ...base(r), date: r.date, driverId: r.driver_id, driverName: r.driver_name, route: r.route, stops: r.stops, storesPlanned: r.stores_planned, storesDelivered: r.stores_delivered, totalUnits: r.total_units, unitsByProduct: r.units_by_product }),
-  requests: (r: Row): WhatsAppRequest => ({ ...base(r), phone: r.phone, name: r.name, messages: r.messages, reading: r.reading ?? undefined, status: r.status, cart: r.cart ?? undefined, human: Boolean(r.human) }),
+  requests: (r: Row): WhatsAppRequest => ({ ...base(r), sender: r.sender, phone: r.phone, name: r.name, messages: r.messages, reading: r.reading ?? undefined, status: r.status, cart: r.cart ?? undefined, human: Boolean(r.human) }),
 };
 export const fromRow = <C extends Collection | "requests">(c: C, r: Row) => read[c](r) as DB[C][number];
 

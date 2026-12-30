@@ -171,8 +171,8 @@ async function tellOffice(r: Row, step: Step, shop: Shopfront, about: "order" | 
   const db = adminClient(), c = step.cart, name = r.name || r.phone;
   const items = c.items.flatMap((i) => { const p = shop.products.find((x) => x.id === i.productId); return p ? [{ name: p.name, qty: i.qty, unitPrice: p.price, amount: i.qty * p.price }] : []; });
   const email = about === "order"
-    ? orderWaiting({ name, items, missed: [], site: SITE, fee: c.how === "delivery" ? c.area?.fee : undefined, where: c.how === "pickup" ? "They will collect it" : [c.area?.name, c.address].filter(Boolean).join(": "), pay: c.pay && PAY[c.pay] })
-    : needsPerson({ name, about, total: items.length ? orderTotal(items) : 0, site: SITE });
+    ? orderWaiting({ name, items, missed: [], site: SITE, chat: r.id, fee: c.how === "delivery" ? c.area?.fee : undefined, where: c.how === "pickup" ? "They will collect it" : [c.area?.name, c.address].filter(Boolean).join(": "), pay: c.pay && PAY[c.pay] })
+    : needsPerson({ name, about, total: items.length ? orderTotal(items) : 0, site: SITE, chat: r.id });
   const sent = await Promise.all((await officeTeam()).map((o) => send(o.email, email, { once: `whatsapp-${about}-${r.id}-${about === "order" ? c.round : 1}-${o.id}` })));
   if (sent.some(Boolean)) await db.from("requests").update({ notified_at: new Date().toISOString() }).eq("id", r.id);
 }

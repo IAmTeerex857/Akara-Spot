@@ -133,6 +133,8 @@ export interface Delivery extends Rec {
 
 /** Everything one person has sent on WhatsApp since they were last dealt with. */
 export interface WhatsAppRequest extends Rec {
+  /** The same for every chat with this person. */
+  sender: string;
   phone: string;
   name: string;
   /** Oldest first. The text is empty for things like voice notes. */
