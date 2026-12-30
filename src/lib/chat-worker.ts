@@ -1,7 +1,7 @@
 import "server-only";
 import { MAX_MESSAGE, type Reading, readWithAI } from "@/lib/ai";
 import { balanceOf, orderTotal } from "@/lib/calc";
-import { type Shopfront, type Step, firstName, next, needsReading, PAY } from "@/lib/chat";
+import { type Shopfront, type Step, firstName, next, needsReading, PAY, reminder } from "@/lib/chat";
 import { canSend, sendAll, typing } from "@/lib/chat-send";
 import { needsPerson, orderWaiting } from "@/lib/email/messages";
 import { SITE, officeTeam, send } from "@/lib/email/send";
@@ -62,6 +62,20 @@ export async function answer(id: string) {
     // Something can arrive in the moment before letting go.
     if (!left || quiet(left) || !waitingFor(left).length) return;
   }
+}
+
+/** Reminds everyone who stopped halfway an hour ago. The database marks them first, so nobody hears from us twice. */
+export async function remind() {
+  if (!canSend()) return 0;
+  const db = adminClient(), { data, error } = await db.rpc("claim_reminders");
+  if (error) throw new Error(`finding who to remind: ${error.code}`);
+  await Promise.all((data as Row[]).map(async (r) => {
+    try {
+      const out = await sendAll({ sender: r.sender, phone: r.phone }, [reminder(r.cart, await shopfront(r))]);
+      await db.rpc("move_request", { p_id: r.id, p_out: out });
+    } catch (e) { console.error("whatsapp, reminding:", e instanceof Error ? e.message : "unknown error"); }
+  }));
+  return data.length;
 }
 
 /** The next thing to deal with: one tap or file, or several typed messages in a row. */

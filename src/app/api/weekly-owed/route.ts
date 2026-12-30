@@ -1,20 +1,18 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { whoOwes as debts } from "@/lib/calc";
 import { today } from "@/lib/dates";
 import { whoOwes } from "@/lib/email/messages";
 import { SITE, send } from "@/lib/email/send";
+import { onTime } from "@/lib/on-time";
 import { type Row, fromRow } from "@/lib/rows";
 import { adminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const hash = (s: string) => createHash("sha256").update(s).digest();
 const PAGE = 1000;
 
 /** Vercel calls this on Monday mornings, with the secret only it and we know. */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || !timingSafeEqual(hash(request.headers.get("authorization") ?? ""), hash(`Bearer ${secret}`))) return new Response("Not allowed", { status: 401 });
+  if (!onTime(request)) return new Response("Not allowed", { status: 401 });
 
   const db = adminClient();
   const rows: Row[] = [];

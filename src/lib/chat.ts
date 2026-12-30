@@ -210,7 +210,8 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
     if (pick === "clear") return { cart: EMPTY, out: [menu(s)], status: "chatting" };
     if (pick === "cancel") return bye("No problem, nothing was ordered. Write to us any time.");
     if (!lines(c, s).length) return go(c);
-    if (pick === "checkout") return go({ ...c, asking: undefined, later: undefined, checkout: true });
+    if (pick === "resume" && c.asking) return go(c);
+    if (pick === "checkout" || pick === "resume") return go({ ...c, asking: undefined, later: undefined, checkout: true });
     if (pick === "change") return go({ ...c, checkout: false, pay: undefined });
     if (pick === "pickup" || pick === "delivery") return go({ ...c, checkout: true, how: pick, pay: c.how === pick ? c.pay : undefined });
     // From a list sent before delivery became free.
@@ -266,6 +267,12 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
   const misses = (was?.misses ?? 0) + 1;
   if (misses > 1) return { cart: { ...c, misses }, out: [{ text: "Sorry, I still did not understand. Would you like someone from Akara Spot to answer?", buttons: [PERSON, MENU] }], status: "chatting" };
   return go({ ...c, misses }, { text: c.checkout && !c.how && !c.asking && c.items.length ? "Please tap *Delivery* or *I will collect* first. If it is delivery, we will then ask where." : "Sorry, I did not understand that." });
+}
+
+/** Sent once, an hour after someone stopped halfway. */
+export function reminder(c: Cart, s: Shopfront): Out {
+  const got = lines(c, s).map((l) => `${l.qty} × ${l.name}`).join("\n"), asked = s.products.find((p) => p.id === c.asking)?.name;
+  return { text: `Hi${s.name ? ` ${s.name}` : ""}! ${got ? `Your order is still here:\n${got}\n\nWould you like to finish it?` : `You were choosing ${asked ?? "something"}. Would you still like it?`}`, buttons: [["resume", "Continue"], ["clear", "Start again"], ["cancel", "No thanks"]] };
 }
 
 /** Kept with the basket, so the office approves the prices the customer saw. */

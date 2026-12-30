@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Reading } from "../src/lib/ai.ts";
-import { type Out, type Said, type Shopfront, firstName, needsReading, next, update } from "../src/lib/chat.ts";
+import { type Out, type Said, type Shopfront, firstName, needsReading, next, reminder, update } from "../src/lib/chat.ts";
 import type { Cart } from "../src/lib/types.ts";
 import { failures, incoming, payload } from "../src/lib/whatsapp.ts";
 
@@ -169,4 +169,10 @@ test("typed answers count like buttons", () => {
 test("food we do not sell gets a clear no", () => assert.match(play([read({ missed: ["small chops"], wants: "menu" })]).out[0].text, /do not have small chops/));
 test("a town typed too early gets a pointer, not a shrug", () => assert.match(play([read({ items: [{ productId: "agege", qty: 1 }] }), ...tap("checkout"), read({ text: "Lefkoşa" })]).out[0].text, /tap \*Delivery\*/));
 test("a title is not a name", () => assert.deepEqual(["Dr", "Dr. Amaka Obi", "Mrs Bello", "Drew", "Lightt"].map(firstName), ["", "Amaka", "Bello", "Drew", "Lightt"]));
+test("a reminder picks up where they stopped", () => {
+  const r = play([read({ items: [{ productId: "agege", qty: 2 }] }), ...tap("checkout", "delivery")], free), note = reminder(r.cart, free); all.push(note);
+  assert.match(note.text, /^Hi Ada! Your order is still here:\n2 × Agege Bread/); assert.match(last(next(r.cart, { pick: "resume" }, free)).text, /Where exactly/);
+  assert.equal(next(r.cart, { pick: "cancel" }, free).status, "dismissed"); assert.deepEqual(next(r.cart, { pick: "clear" }, free).cart.items, []);
+  const early = play(tap("p:agege"), free); assert.match(reminder(early.cart, free).text, /You were choosing Agege Bread/); assert.match(last(next(early.cart, { pick: "resume" }, free)).text, /How many/);
+});
 test("the new words fit in WhatsApp's limits too", () => { for (const o of all) { assert.ok(o.text.length <= (o.buttons || o.list || o.image ? 1024 : 4096)); for (const [, l] of o.buttons ?? []) assert.ok(l.length <= 20); } });
