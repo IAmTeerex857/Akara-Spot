@@ -1,7 +1,8 @@
 import "server-only";
+import { after } from "next/server";
 import { MAX_MESSAGE, type Reading, readWithAI } from "@/lib/ai";
 import { balanceOf, orderTotal } from "@/lib/calc";
-import { type Shopfront, type Step, firstName, next, needsReading, PAY, reminder } from "@/lib/chat";
+import { type Before, type PageOrder, type Shopfront, type Step, PAY, firstName, fromPage, needsReading, next, reminder } from "@/lib/chat";
 import { canSend, sendAll, typing } from "@/lib/chat-send";
 import { needsPerson, orderWaiting } from "@/lib/email/messages";
 import { SITE, officeTeam, send } from "@/lib/email/send";
@@ -10,7 +11,7 @@ import { linksReady } from "@/lib/pay-link";
 import { samePhone } from "@/lib/requests";
 import { type Row, fromRow, toShop } from "@/lib/rows";
 import { adminClient } from "@/lib/supabase/admin";
-import type { ChatMessage } from "@/lib/types";
+import type { Cart, ChatMessage, Order } from "@/lib/types";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const typed = (m: ChatMessage) => m.kind === "text" && !m.pick;
@@ -106,23 +107,63 @@ async function one(r: Row, batch: ChatMessage[], move: (v: object) => Promise<Ro
 }
 
 async function shopfront(r: Row): Promise<Shopfront> {
-  const db = adminClient(), since = new Date(Date.now() - 3 * 864e5).toISOString();
+  const db = adminClient(), since = Date.now() - 3 * 864e5;
   const [products, settings, markets, before] = await Promise.all([
     db.from("products").select("*").order("sort"),
     db.from("settings").select("*").single(),
     db.from("markets").select("phone").is("deleted_at", null).neq("phone", ""),
-    db.from("requests").select("id").eq("sender", r.sender).eq("status", "ordered").gt("updated_at", since).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
+    db.from("requests").select("id, updated_at").eq("sender", r.sender).eq("status", "ordered").order("updated_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   if (products.error || settings.error || markets.error) throw new Error("reading the menu");
   const { data: last } = before.data ? await db.from("orders").select("*").eq("id", before.data.id).is("deleted_at", null).maybeSingle() : { data: null };
-  const order = last && fromRow("orders", last), shop = toShop(settings.data);
+  const order = last && fromRow("orders", last), lately = Boolean(before.data && Date.parse(before.data.updated_at) > since), shop = toShop(settings.data);
   const wholesale = markets.data.some((m) => samePhone(m.phone, r.phone));
   return {
     name: firstName(r.name),
     products: products.data.map((p) => ({ id: p.id, name: p.name, price: wholesale ? p.wholesale_price : p.retail_price })),
     wholesale, areas: shop.areas, bank: Boolean(shop.bank.trim()), link: linksReady(),
-    ...(order && { recent: { id: order.id, owed: balanceOf(order), pay: order.delivery?.pay, how: order.delivery?.how, stage: order.stage } }),
+    ...(r.page && { page: `${SITE}/order/${r.page}` }),
+    ...(order && { before: { items: (order as Order).items.map(({ productId, qty }) => ({ productId, qty })), how: order.delivery?.how, area: order.delivery?.area, address: order.delivery?.address, place: order.delivery?.map, pay: order.delivery?.pay } satisfies Before }),
+    ...(order && lately && { recent: { id: order.id, owed: balanceOf(order), pay: order.delivery?.pay, how: order.delivery?.how, stage: order.stage } }),
   };
+}
+
+/* The order page. Whoever has the link can open it, so it stops working when the chat ends or goes quiet for a day. */
+const DAY = 23 * 36e5;
+const lastWrote = (r: Row) => Math.max(0, ...(r.messages as ChatMessage[]).filter((m) => !m.out).map((m) => Date.parse(m.at)));
+/** What the page needs to know, or why it is closed. */
+export async function openPage(key: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(key)) return { state: "closed" as const };
+  const { data: r, error } = await adminClient().from("requests").select("*").eq("page", key).maybeSingle();
+  if (error) throw new Error("reading the order page");
+  if (r?.status === "ordered") return { state: "ordered" as const };
+  if (!r || r.status === "dismissed" || Date.now() - lastWrote(r) > DAY) return { state: "closed" as const };
+  if (r.cart?.placed) return { state: "placed" as const };
+  return { state: "open" as const, shop: await shopfront(r), cart: (r.cart ?? undefined) as Cart | undefined, r: r as Row };
+}
+export async function placeFromPage(key: string, order: PageOrder): Promise<"placed" | "closed" | "incomplete" | "price" | "busy"> {
+  const now = await openPage(key);
+  if (now.state !== "open") return now.state === "closed" ? "closed" : "placed";
+  const step = fromPage(now.cart, order, now.shop);
+  if (typeof step === "string") return step;
+  const db = adminClient();
+  // An answer may be on its way in the chat, so wait for it to finish.
+  for (let n = 0; n < 12; n++) {
+    const { data, error } = await db.rpc("place_from_page", { p_page: key, p_cart: step.cart });
+    if (error) throw new Error(`placing from the page: ${error.code}`);
+    const r = data[0] as Row | undefined;
+    if (r) {
+      after(async () => {
+        const out = await sendAll({ sender: r.sender, phone: r.phone }, step.out);
+        await db.rpc("move_request", { p_id: r.id, p_out: out });
+        await tellOffice(r, step, now.shop, "order");
+      });
+      return "placed";
+    }
+    if ((await openPage(key)).state !== "open") return "placed";
+    await wait(1000);
+  }
+  return "busy";
 }
 
 /** Never stops the customer getting their answer. */

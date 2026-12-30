@@ -10,6 +10,8 @@ export const canSend = () => Boolean(process.env.WHATSAPP_TOKEN && process.env.W
 export const graph = (path: string, init: RequestInit = {}) => fetch(path.startsWith("https://") ? path : `${API}/${path}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` }, signal: AbortSignal.timeout(12_000), cache: "no-store" });
 const post = (body: object) => graph(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", ...body }) });
 
+/** Codes for a message with a part that is missing or not allowed. */
+const UNFIT = new Set([100, 131008, 131009]);
 export interface Person { sender: string; phone: string }
 /** Sends in order and stops at the first that fails. Every message comes back as it should be kept, with the reason when it did not go. */
 export async function sendAll(to: Person, outs: Out[]): Promise<ChatMessage[]> {
@@ -19,11 +21,13 @@ export async function sendAll(to: Person, outs: Out[]): Promise<ChatMessage[]> {
     const m: ChatMessage = { id: `failed-${randomUUID()}`, kind: "text", text: o.link ? `${o.text}\n${o.link.url}` : o.text, at: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(), out: true };
     try {
       // Someone with a WhatsApp username may have no phone number here.
-      const res = await post({ recipient_type: "individual", ...(to.phone ? { to: to.phone.replace(/\D/g, "") } : { recipient: to.sender }), ...payload(o, SITE) });
-      const v = await res.json().catch(() => null);
+      const go = async (body: object) => { const res = await post({ recipient_type: "individual", ...(to.phone ? { to: to.phone.replace(/\D/g, "") } : { recipient: to.sender }), ...body }); return { status: res.status, v: await res.json().catch(() => null) }; };
+      let { status, v } = await go(payload(o, SITE));
+      // WhatsApp did not like the picture or the button. The words and the address still get through.
+      if (o.link && UNFIT.has(v?.error?.code)) ({ status, v } = await go(payload({ text: m.text }, SITE)));
       const id = v?.messages?.[0]?.id;
       if (typeof id === "string") m.id = id;
-      else m.failed = String(v?.error?.code ?? res.status);
+      else m.failed = String(v?.error?.code ?? status);
     } catch { m.failed = "no answer"; }
     // The reason only. Never who it was for or what it said.
     if (m.failed) console.error("whatsapp, sending:", m.failed);

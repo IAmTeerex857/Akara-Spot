@@ -60,11 +60,12 @@ export function failures(body: unknown): { id: string; code: string }[] {
 
 /** One of our messages the way WhatsApp wants it. */
 export function payload(o: Out, site: string) {
+  const header = o.image && { header: { type: "image", image: { link: `${site}/menu/${o.image}.jpg` } } };
   const body = { text: o.text }, footer = o.footer && { footer: { text: o.footer } };
   const interactive = (v: object) => ({ type: "interactive", interactive: { ...v, body } });
   if (o.list) return interactive({ type: "list", ...footer, action: { button: o.list.button, sections: [{ rows: o.list.rows.map((r) => ({ id: r.id, title: r.title, ...(r.note && { description: r.note }) })) }] } });
   if (o.askPlace) return interactive({ type: "location_request_message", action: { name: "send_location" } });
-  if (o.link) return interactive({ type: "cta_url", ...footer, action: { name: "cta_url", parameters: { display_text: o.link.label, url: o.link.url } } });
-  if (o.buttons?.length) return interactive({ type: "button", ...(o.image && { header: { type: "image", image: { link: `${site}/menu/${o.image}.jpg` } } }), ...footer, action: { buttons: o.buttons.map(([id, title]) => ({ type: "reply", reply: { id, title } })) } });
+  if (o.link) return interactive({ type: "cta_url", ...header, ...footer, action: { name: "cta_url", parameters: { display_text: o.link.label, url: o.link.url } } });
+  if (o.buttons?.length) return interactive({ type: "button", ...header, ...footer, action: { buttons: o.buttons.map(([id, title]) => ({ type: "reply", reply: { id, title } })) } });
   return { type: "text", text: { body: o.text, preview_url: false } };
 }
