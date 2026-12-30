@@ -17,7 +17,7 @@ export default function Privacy() {
         <h1 className="text-[32px] leading-10 tracking-[-0.03em] text-ink md:text-[40px] md:leading-[48px]">Privacy policy</h1>
         <p className="mt-2 text-ink-3">Akara Spot, Northern Cyprus. Last changed 30 December 2026</p>
       </header>
-      <p>This page says what we do with your details when you order from Akara Spot, on WhatsApp, on the order page we send you, or in any other way.</p>
+      <p>This page says what we do with your details when you order from Akara Spot, on WhatsApp, or in any other way.</p>
       <Part title="What we keep">
         <List items={["Your name and phone number, as WhatsApp shows them or as you give them to us", "The messages you send to our WhatsApp number, and our answers", "What you ordered, when, and where to bring it, including a location if you send one", "Whether an order is paid, and how much is still owed"]} />
         <p>If you pay online, you type your card or bank details on our payment company&apos;s page. We never see or keep them.</p>

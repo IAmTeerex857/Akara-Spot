@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Reading } from "../src/lib/ai.ts";
-import { type Out, type Said, type Shopfront, firstName, fromPage, needsReading, next, reminder, update } from "../src/lib/chat.ts";
+import { type Out, type Said, type Shopfront, firstName, needsReading, next, reminder, update } from "../src/lib/chat.ts";
 import type { Cart } from "../src/lib/types.ts";
 import { failures, incoming, payload } from "../src/lib/whatsapp.ts";
 
@@ -174,25 +174,5 @@ test("a reminder picks up where they stopped", () => {
   assert.match(note.text, /^Hi Ada! Your order is still here:\n2 × Agege Bread/); assert.match(last(next(r.cart, { pick: "resume" }, free)).text, /Where exactly/);
   assert.equal(next(r.cart, { pick: "cancel" }, free).status, "dismissed"); assert.deepEqual(next(r.cart, { pick: "clear" }, free).cart.items, []);
   const early = play(tap("p:agege"), free); assert.match(reminder(early.cart, free).text, /You were choosing Agege Bread/); assert.match(last(next(early.cart, { pick: "resume" }, free)).text, /How many/);
-});
-const paged = { ...free, page: "https://x.test/order/1", before: { items: [{ productId: "agege", qty: 2 }, { productId: "gone", qty: 1 }], how: "delivery" as const, address: "Blue flats, door 4", pay: "cash" as const } };
-test("the welcome offers the page, and the same again", () => {
-  const w = next(undefined, { pick: "hello" }, paged); all.push(...w.out);
-  assert.equal(w.out[0].link?.url, paged.page); assert.match(w.out[1].text, /same as last time\?\n2 × Agege Bread$/);
-  const a = next(w.cart, { pick: "again" }, paged); assert.match(last(a).text, /2 × Agege Bread[\s\S]*Delivery: free[\s\S]*Blue flats, door 4[\s\S]*Cash/); assert.equal(next(a.cart, { pick: "place" }, paged).tell, "order");
-  assert.equal(next(undefined, { pick: "hello" }, { ...paged, before: undefined }).out.length, 1);
-  assert.match(last(next(undefined, { pick: "menu" }, paged)).text, /Agege Bread: \*₺140\*/);
-  // With fees back on, an address without an area is asked for again.
-  assert.match(last(next(w.cart, { pick: "again" }, { ...paged, areas })).text, /Choose your area/);
-});
-test("an order from the page follows the same rules", () => {
-  const o = { items: [{ productId: "agege", qty: 2 }], how: "delivery" as const, address: "Near East University, Lodgeman 22", pay: "cash" as const, total: 280 };
-  const r = fromPage(undefined, o, free); assert.ok(typeof r !== "string"); all.push(...r.out);
-  assert.deepEqual([r.tell, r.status, r.cart.placed, r.cart.area?.id, r.cart.quote?.total], ["order", "waiting", true, "gonyeli", 280]); assert.match(r.out[0].text, /We have your order[\s\S]*Lodgeman 22/);
-  assert.match(last(next(r.cart, { pick: "change" }, free)).text, /order so far/);
-  const bad: [object, string][] = [[{ total: 1 }, "price"], [{ items: [] }, "incomplete"], [{ items: [{ productId: "agege", qty: 0.5 }] }, "incomplete"], [{ items: [{ productId: "agege", qty: 501 }] }, "incomplete"], [{ items: [{ productId: "nope", qty: 1 }] }, "incomplete"], [{ address: " " }, "incomplete"], [{ pay: "x" }, "incomplete"], [{ how: "x" }, "incomplete"]];
-  for (const [v, want] of bad) assert.equal(fromPage(undefined, { ...o, ...v }, free), want, JSON.stringify(v));
-  assert.equal(fromPage(undefined, o, paid), "incomplete"); const f = fromPage(undefined, { ...o, area: "gonyeli", total: 400 }, paid); assert.ok(typeof f !== "string");
-  assert.equal(fromPage(undefined, { ...o, pay: "link" }, { ...free, link: false }), "incomplete");
 });
 test("the new words fit in WhatsApp's limits too", () => { for (const o of all) { assert.ok(o.text.length <= (o.buttons || o.list || o.image || o.link ? 1024 : 4096)); for (const [, l] of o.buttons ?? []) assert.ok(l.length <= 20); } });

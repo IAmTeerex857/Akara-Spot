@@ -8,9 +8,9 @@ import type { Area, Cart, PayBy, Stage } from "./types.ts";
 export const ADDRESS = "Şht. Aytekin Zekai Sk. No 14, Girne Kapı, Lefkoşa";
 export const MAP = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("Şehit Aytekin Zekai Sokak 14, Lefkoşa")}`;
 const HOURS = "We are open 24 hours, every day.";
-export const MOST = 500;
+const MOST = 500;
 
-/** One message to send. WhatsApp allows 3 buttons, or a list of 10 rows, or one link. */
+/** One message to send. WhatsApp allows 3 buttons, or a list of 10 rows. */
 export interface Out {
   text: string;
   footer?: string;
@@ -33,8 +33,6 @@ export interface Shopfront {
   bank: boolean;
   link: boolean;
   recent?: Recent;
-  /** Their own order page. */
-  page?: string;
   /** Their last order, for ordering it again. */
   before?: Before;
 }
@@ -82,17 +80,13 @@ const answered = (c: Cart, qty: number): Cart => { const [asking, ...later] = c.
 
 /* Questions */
 const same = (s: Shopfront) => (s.before?.items ?? []).flatMap((i) => { const p = s.products.find((x) => x.id === i.productId); return p ? [{ ...i, name: p.name }] : []; });
-function welcome(s: Shopfront): Out[] {
-  const hi = `Welcome${same(s).length ? " back" : ""} to *Akara Spot*${s.name ? `, ${s.name}` : ""}! Nigerian bread, pies and rolls in Lefkoşa, open 24 hours.`, type = "just type what you want, like _2 agege bread and 3 meat pies_.";
-  if (!s.page) return [{ image: "welcome", text: `${hi}\n\nTap *See menu*, or ${type}`, footer: "Automatic helper. Tap Talk to us for a person", buttons: [MENU, AREAS, PERSON] }];
-  return [
-    { image: "welcome", text: `${hi}\n\nTap *Order here* to choose everything on one page, or ${type}`, footer: "Automatic helper. Type person to talk to us", link: { label: "Order here", url: s.page } },
-    ...(same(s).length ? [{ text: `Or have the same as last time?\n${same(s).map((i) => `${i.qty} × ${i.name}`).join("\n")}`, buttons: [["again", "Order the same again"], PERSON] as [string, string][] }] : []),
-  ];
-}
-const menu = (s: Shopfront): Out => (s.page ? {
-  text: `*Our menu*\n${s.products.map((p) => `• ${p.name}: *${lira(p.price)}*`).join("\n")}\n\nTap *Order here* to choose, or just type what you want.`, link: { label: "Order here", url: s.page },
-} : {
+const welcome = (s: Shopfront): Out => ({
+  image: "welcome",
+  text: `Welcome${same(s).length ? " back" : ""} to *Akara Spot*${s.name ? `, ${s.name}` : ""}! Nigerian bread, pies and rolls in Lefkoşa, open 24 hours.\n\nTap *See menu*, or just type what you want, like _2 agege bread and 3 meat pies_.`,
+  footer: "Automatic helper. Tap Talk to us for a person",
+  buttons: [MENU, AREAS, PERSON],
+});
+const menu = (s: Shopfront): Out => ({
   text: "Here is our menu. Choose one and tell us how many. You can add more after.",
   list: { button: "Choose", rows: s.products.slice(0, 10).map((p) => ({ id: `p:${p.id}`, title: cut(p.name, 24), note: `${lira(p.price)} each` })) },
 });
@@ -102,9 +96,9 @@ const howMany = (id: string, s: Shopfront): Out => {
 };
 const summary = (c: Cart, s: Shopfront): Out => ({ text: `*Your order so far*\n${basket(c, s)}\n\nTotal: *${lira(orderTotal(lines(c, s)))}*${s.wholesale ? " at wholesale prices" : ""}`, buttons: [["checkout", "Continue"], ["menu", "Add more"], ["clear", "Start again"]] });
 const areaList = (s: Shopfront) => s.areas.map((a) => `• ${a.name}: *${lira(a.fee)}*${a.places ? ` (${a.places})` : ""}`).join("\n");
-const review = (c: Cart, s: Shopfront, head = "Please check your order"): Out => ({
+const review = (c: Cart, s: Shopfront): Out => ({
   text: [
-    `*${head}*\n${basket(c, s)}`,
+    `*Please check your order*\n${basket(c, s)}`,
     c.how === "delivery" ? `Delivery${c.area ? ` to ${c.area.name}` : ""}: ${feeOf(c) ? lira(feeOf(c)) : "free"}` : `Collect from: ${ADDRESS}`,
     ...(c.how === "delivery" ? [`Bring it to: ${cut(c.address!, 300)}`] : []),
     `Payment: ${PAY[c.pay!]}`,
@@ -209,7 +203,7 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
       if (pick === "cancel") return bye("Your order is cancelled. Write to us any time you want to order again.");
       return { cart: c, out: [HELD] };
     }
-    if (pick === "hello") return c.items.length || c.asking ? go(c) : { cart: c, out: welcome(s), status: "chatting" };
+    if (pick === "hello") return c.items.length || c.asking ? go(c) : { cart: c, out: [welcome(s)], status: "chatting" };
     if (pick === "again" && same(s).length) {
       const b = s.before!, area = s.areas.find((a) => a.name === b.area);
       return go({ items: same(s).map(({ productId, qty }) => ({ productId, qty })), misses: 0, round: c.round, checkout: true, how: b.how, area: b.how === "delivery" ? area : undefined, address: b.how === "delivery" && (area || free(s)) ? b.address : undefined, place: b.how === "delivery" ? b.place : undefined, pay: payable(b.pay, s) });
@@ -278,25 +272,11 @@ export function next(was: Cart | undefined, said: Said, s: Shopfront): Step {
     case "thanks": return c.items.length ? go(c, { text: "You are welcome!" }) : bye("You are welcome! Write to us any time.");
     case "cancel": return s.recent && !c.items.length ? next(was, { pick: "cancel" }, s) : bye("No problem, nothing was ordered. Write to us any time.");
   }
-  if (fresh || r?.wants === "hello") return c.items.length || c.asking ? go(c) : { cart: c, out: welcome(s), status: "chatting" };
+  if (fresh || r?.wants === "hello") return c.items.length || c.asking ? go(c) : { cart: c, out: [welcome(s)], status: "chatting" };
   if (wantsArea(c, s)) return go(c, { text: "Please choose the closest area from the list. If yours is not there, choose Somewhere else." });
   const misses = (was?.misses ?? 0) + 1;
   if (misses > 1) return { cart: { ...c, misses }, out: [{ text: "Sorry, I still did not understand. Would you like someone from Akara Spot to answer?", buttons: [PERSON, MENU] }], status: "chatting" };
   return go({ ...c, misses }, { text: c.checkout && !c.how && !c.asking && c.items.length ? "Please tap *Delivery* or *I will collect* first. If it is delivery, we will then ask where." : "Sorry, I did not understand that." });
-}
-
-export interface PageOrder { items: { productId: string; qty: number }[]; how: "delivery" | "pickup"; area?: string; address?: string; place?: { lat: number; lng: number }; pay: PayBy; total: number }
-/** An order filled in on the page. The same rules as in the chat, and the same step out of it. */
-export function fromPage(was: Cart | undefined, o: PageOrder, s: Shopfront): Step | "incomplete" | "price" {
-  const { asking: _a, later: _l, need: _n, order: _o, door: _d, place: _p, ...rest } = was ?? EMPTY;
-  const items = s.products.flatMap((p) => { const qty = o.items.find((i) => i.productId === p.id)?.qty ?? 0; return Number.isInteger(qty) && qty > 0 && qty <= MOST ? [{ productId: p.id, qty }] : []; });
-  const bring = o.how === "delivery", address = o.address?.trim() ?? "";
-  const cart: Cart = { ...rest, items, misses: 0, checkout: true, how: o.how, pay: payable(o.pay, s),
-    area: bring ? (s.areas.find((a) => a.id === o.area) ?? (free(s) ? areaIn(address, s) : undefined)) : undefined, address: bring && address.length >= 4 ? cut(address, 400) : undefined, ...(bring && o.place && { place: o.place }) };
-  if (items.length !== o.items.length || !["delivery", "pickup"].includes(o.how) || !ready(cart, s)) return "incomplete";
-  if (totalOf(cart, s) !== o.total) return "price";
-  return { cart: { ...quoteOf(cart, s), placed: true, round: (rest.round ?? 0) + 1 }, status: "waiting", tell: "order",
-    out: [{ text: `${review(cart, s, "Thank you! We have your order").text}\n\nSomeone will check it and confirm it here soon. Please wait for that before you pay.`, buttons: [["change", "Change it"], ["cancel", "Cancel order"], PERSON] }] };
 }
 
 /** Sent once, an hour after someone stopped halfway. */

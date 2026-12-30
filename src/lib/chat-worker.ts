@@ -1,8 +1,7 @@
 import "server-only";
-import { after } from "next/server";
 import { MAX_MESSAGE, type Reading, readWithAI } from "@/lib/ai";
 import { balanceOf, orderTotal } from "@/lib/calc";
-import { type Before, type PageOrder, type Shopfront, type Step, PAY, firstName, fromPage, needsReading, next, reminder } from "@/lib/chat";
+import { type Before, type Shopfront, type Step, PAY, firstName, needsReading, next, reminder } from "@/lib/chat";
 import { canSend, sendAll, typing } from "@/lib/chat-send";
 import { needsPerson, orderWaiting } from "@/lib/email/messages";
 import { SITE, officeTeam, send } from "@/lib/email/send";
@@ -11,7 +10,7 @@ import { linksReady } from "@/lib/pay-link";
 import { samePhone } from "@/lib/requests";
 import { type Row, fromRow, toShop } from "@/lib/rows";
 import { adminClient } from "@/lib/supabase/admin";
-import type { Cart, ChatMessage, Order } from "@/lib/types";
+import type { ChatMessage, Order } from "@/lib/types";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const typed = (m: ChatMessage) => m.kind === "text" && !m.pick;
@@ -122,48 +121,9 @@ async function shopfront(r: Row): Promise<Shopfront> {
     name: firstName(r.name),
     products: products.data.map((p) => ({ id: p.id, name: p.name, price: wholesale ? p.wholesale_price : p.retail_price })),
     wholesale, areas: shop.areas, bank: Boolean(shop.bank.trim()), link: linksReady(),
-    ...(r.page && { page: `${SITE}/order/${r.page}` }),
     ...(order && { before: { items: (order as Order).items.map(({ productId, qty }) => ({ productId, qty })), how: order.delivery?.how, area: order.delivery?.area, address: order.delivery?.address, place: order.delivery?.map, pay: order.delivery?.pay } satisfies Before }),
     ...(order && lately && { recent: { id: order.id, owed: balanceOf(order), pay: order.delivery?.pay, how: order.delivery?.how, stage: order.stage } }),
   };
-}
-
-/* The order page. Whoever has the link can open it, so it stops working when the chat ends or goes quiet for a day. */
-const DAY = 23 * 36e5;
-const lastWrote = (r: Row) => Math.max(0, ...(r.messages as ChatMessage[]).filter((m) => !m.out).map((m) => Date.parse(m.at)));
-/** What the page needs to know, or why it is closed. */
-export async function openPage(key: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(key)) return { state: "closed" as const };
-  const { data: r, error } = await adminClient().from("requests").select("*").eq("page", key).maybeSingle();
-  if (error) throw new Error("reading the order page");
-  if (r?.status === "ordered") return { state: "ordered" as const };
-  if (!r || r.status === "dismissed" || Date.now() - lastWrote(r) > DAY) return { state: "closed" as const };
-  if (r.cart?.placed) return { state: "placed" as const };
-  return { state: "open" as const, shop: await shopfront(r), cart: (r.cart ?? undefined) as Cart | undefined, r: r as Row };
-}
-export async function placeFromPage(key: string, order: PageOrder): Promise<"placed" | "closed" | "incomplete" | "price" | "busy"> {
-  const now = await openPage(key);
-  if (now.state !== "open") return now.state === "closed" ? "closed" : "placed";
-  const step = fromPage(now.cart, order, now.shop);
-  if (typeof step === "string") return step;
-  const db = adminClient();
-  // An answer may be on its way in the chat, so wait for it to finish.
-  for (let n = 0; n < 12; n++) {
-    const { data, error } = await db.rpc("place_from_page", { p_page: key, p_cart: step.cart });
-    if (error) throw new Error(`placing from the page: ${error.code}`);
-    const r = data[0] as Row | undefined;
-    if (r) {
-      after(async () => {
-        const out = await sendAll({ sender: r.sender, phone: r.phone }, step.out);
-        await db.rpc("move_request", { p_id: r.id, p_out: out });
-        await tellOffice(r, step, now.shop, "order");
-      });
-      return "placed";
-    }
-    if ((await openPage(key)).state !== "open") return "placed";
-    await wait(1000);
-  }
-  return "busy";
 }
 
 /** Never stops the customer getting their answer. */
