@@ -1,7 +1,7 @@
 "use server";
 
 import { balanceOf } from "@/lib/calc";
-import { DECLINED, type Out, update } from "@/lib/chat";
+import { DECLINED, type Out, paidThanks, update } from "@/lib/chat";
 import { canSend, sendAll, whyNot } from "@/lib/chat-send";
 import { format } from "@/lib/money";
 import { office } from "@/lib/office";
@@ -84,4 +84,15 @@ export async function tell(orderId: string, stage: Stage): Promise<Told> {
   // Not sent, so it can be tried again.
   if (!told.ok) { await db.from("orders").update({ stage: was }).eq("id", orderId).eq("stage", stage); return told; }
   return { ok: true, note };
+}
+
+/** Tells the customer that a transfer the office has just recorded arrived. Online payments are thanked by themselves, and cash is paid in person. */
+export async function thank(orderId: string): Promise<Told> {
+  const c = await chat(orderId);
+  if (c.error !== undefined) return no(c.error);
+  const { data: row } = await c.who.db.from("orders").select("*").eq("id", orderId).is("deleted_at", null).maybeSingle();
+  if (!row) return no("That order no longer exists");
+  const order = fromRow("orders", row), last = order.payments.at(-1);
+  if (!last || last.via === "link") return no("There is no new payment to tell them about");
+  return say(c.r, paidThanks(last.amount, balanceOf(order)));
 }

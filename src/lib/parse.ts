@@ -111,3 +111,23 @@ export function parseMessage(message: string, known: Known): ParsedMessage {
     items: ["agege", "egg", "meat", "sausage", "fish"].filter((id) => qty.has(id)).map((id) => ({ productId: id, qty: qty.get(id)! })),
   };
 }
+
+/** Orders read from one paste. */
+export const MAX_ORDERS = 30;
+/** WhatsApp puts this in front of each message when several are copied at once: "[30/12, 14:02] Amaka: 2 bread". */
+const STAMP = /^\u200e?\[[^\]]*\d{1,2}[:.]\d{2}[^\]]*\]\s*(?:([^:]{1,60}):\s*)?/;
+/** Splits a paste into orders, one for each line. With copied messages it is one for each person writing in a row. */
+export function splitOrders(text: string): { name: string; from: string; text: string }[] {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const copied = lines.some((l) => STAMP.test(l));
+  const out: ReturnType<typeof splitOrders> = [];
+  for (const line of lines) {
+    const m = line.match(STAMP), last = out.at(-1);
+    // A phone number is not a name.
+    const from = m?.[1]?.trim() ?? "", name = /\p{L}/u.test(from) ? from : "";
+    const words = (m ? line.slice(m[0].length) : copied ? line : line.replace(/^(?:[-•*]|\d{1,2}[.)])\s+/, "")).trim();
+    if (copied && last && (!m || (from && from === last.from))) last.text += `\n${words}`;
+    else out.push({ name, from, text: words });
+  }
+  return out.filter((o) => o.text);
+}

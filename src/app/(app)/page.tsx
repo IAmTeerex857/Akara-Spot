@@ -1,19 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
-import { ArrowRight, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowRight, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { WaitingOnWhatsApp } from "./whatsapp/view";
 import { useActions } from "@/components/actions";
 import { ChannelArc, RankBars, SalesBars, StoreMarks } from "@/components/charts";
 import { PaymentBadge, channelColor, itemsText } from "@/components/orders";
-import { Arcs, Button, Card, CardHead, Dot, EmptyState, PageHeader, Rolling, Stat, icon } from "@/components/ui";
+import { Arcs, Button, Card, CardHead, Dot, EmptyState, IconButton, Input, PageHeader, Rolling, Segmented, Stat, icon } from "@/components/ui";
 import { balanceOf, count, figures, newestFirst, performance, revenueByChannel, unitsSold } from "@/lib/calc";
 import { useMoney } from "@/lib/currency";
-import { addDays, formatDate, formatLong, today } from "@/lib/dates";
+import { addDays, formatDate, formatLong, inPeriod, today } from "@/lib/dates";
 import { useMe } from "@/lib/me";
 import { useData } from "@/lib/store";
+import type { Period } from "@/lib/types";
+
+const SPANS: { id: Period | "day"; label: string }[] = [{ id: "today", label: "Today" }, { id: "week", label: "7 days" }, { id: "month", label: "Month" }, { id: "all", label: "All time" }, { id: "day", label: "One day" }];
+const WORDS: Record<Period, string> = { today: "Today", week: "Today and the six days before", month: "This calendar month", all: "All orders" };
 
 export default function Dashboard() {
   const db = useData();
@@ -21,7 +25,13 @@ export default function Dashboard() {
   const { open } = useActions();
   const money = useMe().role === "owner" || db.staffSeeFinancials;
   const now = today();
-  const f = useMemo(() => figures(db), [db]);
+  const [span, setSpan] = useState<Period | "day">("all");
+  const [picked, setPicked] = useState(() => addDays(today(), -1));
+  // Money, channels and top sellers follow the dates chosen. What is owed is always everything.
+  const seen = useMemo(() => { const on = (r: { date: string }) => (span === "day" ? r.date === picked : inPeriod(r.date, span, now)); return { orders: db.orders.filter(on), expenses: db.expenses.filter(on) }; }, [db.orders, db.expenses, span, picked, now]);
+  const words = span === "day" ? formatLong(picked) : WORDS[span];
+  const f = useMemo(() => figures(seen), [seen]);
+  const outstanding = useMemo(() => figures(db).outstanding, [db]);
   const runs = useMemo(() => performance(db.deliveries, "today", now), [db.deliveries, now]);
   const days = useMemo(() => Array.from({ length: 14 }, (_, i) => {
     const date = addDays(now, i - 13);
@@ -29,7 +39,7 @@ export default function Dashboard() {
     return { date, orders: list.length, total: list.reduce((n, o) => n + o.total, 0) };
   }), [db.orders, now]);
   const recent = useMemo(() => newestFirst(db.orders).slice(0, 5), [db.orders]);
-  const sold = unitsSold(db.orders);
+  const sold = unitsSold(seen.orders);
   const owing = db.orders.filter((o) => balanceOf(o) > 0);
 
   return (
@@ -39,6 +49,18 @@ export default function Dashboard() {
         <Button variant="primary" onClick={() => open({ t: "order" })}><Plus {...icon} />New order</Button>
       </PageHeader>
       <WaitingOnWhatsApp />
+      {money && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <Segmented label="Dates" value={span} onChange={setSpan} options={SPANS} />
+          {span === "day" && (
+            <div className="flex items-center gap-1 max-sm:w-full">
+              <IconButton label="Day before" onClick={() => setPicked(addDays(picked, -1))}><ChevronLeft {...icon} /></IconButton>
+              <Input type="date" aria-label="Day" value={picked} max={now} onChange={(e) => e.target.value && setPicked(e.target.value)} className="sm:w-40 md:h-10" />
+              <IconButton label="Day after" disabled={picked >= now} onClick={() => setPicked(addDays(picked, 1))} className="disabled:opacity-35"><ChevronRight {...icon} /></IconButton>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-12">
         {!money && (
@@ -48,15 +70,15 @@ export default function Dashboard() {
           </Card>
         )}
         {money && <Card className="grid grid-cols-2 sm:grid-cols-3 xl:col-span-8">
-          <Stat label="Revenue" value={<Rolling text={amount(f.revenue)} />} note={count(db.orders.length, "order")} className="max-sm:col-span-2 max-sm:border-b max-sm:border-line" />
-          <Stat label="Expenses" value={<Rolling text={amount(f.expenses)} />} note={count(db.expenses.length, "expense")} className="sm:border-l sm:border-line" />
+          <Stat label="Revenue" value={<Rolling text={amount(f.revenue)} />} note={count(seen.orders.length, "order")} className="max-sm:col-span-2 max-sm:border-b max-sm:border-line" />
+          <Stat label="Expenses" value={<Rolling text={amount(f.expenses)} />} note={count(seen.expenses.length, "expense")} className="sm:border-l sm:border-line" />
           <Stat label="Net profit" value={<Rolling text={amount(f.profit)} />} note="Revenue minus expenses" className="border-l border-line" />
         </Card>}
         <section className="relative overflow-hidden rounded-[20px] bg-rust text-[#fdf3ec] xl:col-span-4">
           <Arcs className="absolute -bottom-px -right-20 w-64 text-[#a63f1f]" />
           <div className="relative p-5 md:px-6">
             <p className="text-[13px] text-[#f3d5c6]">Outstanding credit</p>
-            <p className="fig mt-2 text-2xl leading-8 tracking-[-0.03em] md:text-[32px] md:leading-10"><Rolling text={amount(f.outstanding)} /></p>
+            <p className="fig mt-2 text-2xl leading-8 tracking-[-0.03em] md:text-[32px] md:leading-10"><Rolling text={amount(outstanding)} /></p>
             <Link href="/orders?status=pending" className="press -mb-3 -ml-2 flex h-11 w-fit items-center gap-1.5 rounded-lg px-2 text-[13px] text-[#f3d5c6] hover:text-white md:-mb-2 md:h-9">{count(owing.length, "order")} still owed <ArrowRight {...icon} size={14} /></Link>
           </div>
         </section>
@@ -66,8 +88,8 @@ export default function Dashboard() {
           <SalesBars days={days} />
         </Card>
         <Card className="xl:col-span-4">
-          <CardHead title="Revenue by channel" note="All orders" />
-          <ChannelArc data={revenueByChannel(db.orders)} />
+          <CardHead title="Revenue by channel" note={words} />
+          <ChannelArc data={revenueByChannel(seen.orders)} />
         </Card></>}
 
         <Card className="xl:col-span-4">
@@ -85,8 +107,8 @@ export default function Dashboard() {
           </div>
         </Card>
         <Card className="xl:col-span-3">
-          <CardHead title={sold[0] ? `${sold[0].name} sells most` : "Top seller"} note="Units across all orders" />
-          <div className="px-5 pb-6 md:px-6">{!sold.length && <p className="text-ink-3">Shows up after the first order</p>}<RankBars rows={sold.map((s) => ({ id: s.productId, label: s.name, value: s.qty }))} /></div>
+          <CardHead title={sold[0] ? `${sold[0].name} sells most` : "Top seller"} note={span === "all" ? "Units across all orders" : words} />
+          <div className="px-5 pb-6 md:px-6">{!sold.length && <p className="text-ink-3">{db.orders.length ? "Nothing sold then" : "Shows up after the first order"}</p>}<RankBars rows={sold.map((s) => ({ id: s.productId, label: s.name, value: s.qty }))} /></div>
         </Card>
         <Card className="xl:col-span-5">
           <CardHead title="Recent orders"><Link href="/orders" className="press flex h-11 items-center rounded-lg text-[13px] font-medium text-accent-ink hover:underline md:h-6">All orders</Link></CardHead>

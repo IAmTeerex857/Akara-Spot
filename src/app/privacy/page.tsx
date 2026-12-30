@@ -31,7 +31,7 @@ export default function Privacy() {
       </Part>
       <Part title="Who else handles it">
         <p>These companies handle your details for us, only so that our service works:</p>
-        <List items={["WhatsApp, owned by Meta, which carries the messages", "Microsoft Azure, whose AI reads the messages", "Supabase and Vercel, which store our records and run our software, on servers in Ireland", "Resend, which sends order alerts to the owners of Akara Spot", "Bachs, which takes online payments and may show the name Stranerd"]} />
+        <List items={["WhatsApp, owned by Meta, which carries the messages", "Microsoft Azure, whose AI reads the messages", "Supabase and Vercel, which store our records and run our software, on servers in Ireland", "Resend, which sends order alerts to the owners of Akara Spot", "Bachs, which takes online payments"]} />
         <p>We may also share details when the law says we must.</p>
       </Part>
       <Part title="How long we keep it">

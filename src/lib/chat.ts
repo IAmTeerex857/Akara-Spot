@@ -234,7 +234,7 @@ export function update(stage: Stage, o: { total: number; fee: number; owed: numb
   const head = `*Your order is confirmed!*\n${o.items.map((i) => `${i.qty} × ${i.name}`).join("\n")}${o.fee ? `\nDelivery: ${lira(o.fee)}` : ""}\n\nTotal: *${lira(o.total)}*`;
   if (!o.owed) return { text: `${head}\n\nIt is already paid. Thank you!` };
   const due = `To pay: *${lira(o.owed)}*${more.naira ? `, which is *${more.naira}*` : ""}`;
-  if (o.pay === "link" && more.url) return { text: `${head}\n\n${due}\n\nTap below to pay online. The link works for 24 hours, and the page may show the name Stranerd, which takes payments for us.`, link: { label: "Pay now", url: more.url } };
+  if (o.pay === "link" && more.url) return { text: `${head}\n\n${due}\n\nTap below to pay online. You can use a bank transfer or a card. The link works for 24 hours.`, link: { label: "Pay now", url: more.url } };
   if (o.pay === "bank" && more.naira && more.bank) return { text: `${head}\n\n${due}\n\nPlease send it to:\n${more.bank}\n\nThen send a photo of the receipt here.` };
   if (o.pay === "bank" || o.pay === "link") return { text: `${head}\n\nWe will send you the payment details here shortly.` };
   return { text: `${head}\n\nPlease pay in cash when ${pickup ? "you collect it" : "it arrives"}.` };

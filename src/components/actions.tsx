@@ -8,6 +8,7 @@ import type { Collection, Customer, DB, Driver, Expense, Market, Order, Route } 
 import { setDeleted, useStore, whenFresh } from "@/lib/store";
 import { Button, Dialog, Problem, icon, useSave } from "./ui";
 import { OrderDetail, OrderForm, type OrderSource } from "./orders";
+import { BatchForm } from "./batch";
 import { CustomerForm, DriverForm, ExpenseForm, MarketForm, RouteForm } from "./forms";
 import { CommandMenu } from "./command";
 
@@ -16,6 +17,7 @@ const QuickAdd = dynamic(() => import("./quick-add").then((m) => m.QuickAdd), { 
 export type Modal =
   | { t: "order"; order?: Order; from?: OrderSource }
   | { t: "detail"; id: string }
+  | { t: "batch"; list: OrderSource[] }
   | { t: "quick" }
   | { t: "command" }
   | { t: "expense"; rec?: Expense }
@@ -90,6 +92,7 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
         <div key={key}>
           {m.t === "order" && <OrderForm order={m.order} from={m.from} onClose={close} />}
           {m.t === "detail" && <OrderDetail id={m.id} onClose={close} />}
+          {m.t === "batch" && <BatchForm list={m.list} onClose={close} />}
           {m.t === "quick" && <QuickAdd onClose={close} />}
           {m.t === "command" && <CommandMenu onClose={close} />}
           {m.t === "expense" && <ExpenseForm rec={m.rec} onClose={close} />}

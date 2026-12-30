@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { balanceOf, figures, orderTotal, performance, summarizeStops, whoOwes } from "../src/lib/calc.ts";
-import { matchParty, parseMessage } from "../src/lib/parse.ts";
+import { matchParty, parseMessage, splitOrders } from "../src/lib/parse.ts";
 import { addDays, inPeriod, today } from "../src/lib/dates.ts";
 import { PRODUCTS, seed } from "./fixtures/sample.ts";
 import { orderWaiting, welcome, whoOwes as owedEmail } from "../src/lib/email/messages.ts";
@@ -152,4 +152,14 @@ test("only payments signed by Bachs count", () => {
   assert.ok(fromBachs(raw, `t=${t},v1=${v("s")}`, "s", now) && fromBachs(raw, `t=${t},v1=${v("old")},v1=${v("s")}`, "s", now));
   for (const h of [null, "", `t=${t}`, `t=${t},v1=${v("x")}`, `t=${t},v1=`, `v1=${v("s")}`, `t=${t - 301},v1=${v("s", t - 301)}`, `t=${t + 1},v1=${v("s")}`]) assert.ok(!fromBachs(raw, h, "s", now));
   assert.ok(!fromBachs('{"a":2}', `t=${t},v1=${v("s")}`, "s", now));
+});
+
+test("a paste with an order on each line", () => {
+  const t = (s: string) => splitOrders(s).map((o) => [o.name, o.text]);
+  assert.deepEqual(t("2 bread for Amaka\n\n 3 meat pies \r\n5 fish rolls"), [["", "2 bread for Amaka"], ["", "3 meat pies"], ["", "5 fish rolls"]]);
+  assert.deepEqual(t("1. 2 bread\n2) 3 pies\n- 12 egg rolls"), [["", "2 bread"], ["", "3 pies"], ["", "12 egg rolls"]]);
+  // Copied straight from WhatsApp, on Android, iPhone and the web.
+  assert.deepEqual(t("[30/12, 14:02] Amaka: 2 bread\nand 1 egg roll\n[30/12, 14:03] Amaka: make it 3 bread\n[30/12, 14:05] +90 533 000 00 00: 5 pies"), [["Amaka", "2 bread\nand 1 egg roll\nmake it 3 bread"], ["", "5 pies"]]);
+  assert.deepEqual(t("[30/12/2026, 14:02:11] Bola: 2 bread\n[2:05 PM, 12/30/2026] Chidi O: 4 pies"), [["Bola", "2 bread"], ["Chidi O", "4 pies"]]);
+  assert.deepEqual(t(" \n "), []);
 });

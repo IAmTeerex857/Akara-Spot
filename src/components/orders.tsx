@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Copy, Link2, MapPin, Pencil } from "lucide-react";
 import { type LinkResult, paymentLink } from "@/app/(app)/orders/actions";
-import { tell } from "@/app/(app)/whatsapp/actions";
+import { tell, thank } from "@/app/(app)/whatsapp/actions";
 import { balanceOf, byName, count, orderTotal, paidOn } from "@/lib/calc";
 import { PAY } from "@/lib/chat";
 import { useMoney } from "@/lib/currency";
@@ -25,6 +25,11 @@ export function PaymentBadge({ order }: { order: Order }) {
   if (order.payment === "paid") return <Badge tone="good">Paid</Badge>;
   return paidOn(order) > 0 ? <Badge tone="accent">Part paid</Badge> : <Badge tone="warn">Pending</Badge>;
 }
+
+/** Whether to tell the customer that their money arrived: they ordered on WhatsApp and pay by transfer or online. */
+const tellsPaid = (o: Order, chats: { id: string }[]) => (o.delivery?.pay === "bank" || o.delivery?.pay === "link") && chats.some((r) => r.id === o.id);
+/** What the office reads after recording a payment. */
+const thanked = async (id: string, done: string) => { const r = await thank(id).catch(() => ({ ok: false as const, error: "No connection" })); return r.ok ? `${done}, and they have been told` : `${done}, but they have not been told. ${r.error}`; };
 
 /** A message to start an order from. One that came in by itself carries the id of its request, which the order takes over. */
 export type OrderSource = ParsedMessage & { message: string; request?: string; prices?: Record<string, number>; fee?: number; delivery?: OrderDelivery };
@@ -91,6 +96,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
     if (Object.keys(e).length) return;
     if (!(await run(async () => { if (request?.status === "chatting") throw new Error("They are changing this order. Wait for them to send it again"); if (request && request.status !== "waiting") throw new Error("Someone has already dealt with this message"); await saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment, ...(bring && { fee: charge, delivery: { ...bring, address: bring.address?.trim() || undefined } }) }); }))) return;
     close();
+    if (order && order.payment === "pending" && payment === "paid" && balanceOf(order) > 0 && tellsPaid(order, requests)) return toast(await thanked(id, "Order updated"));
     if (order || !request || !shop.repliesOn) return toast(order ? "Order updated" : `Order saved, ${lira(total)}`);
     toast("Order saved. Telling the customer");
     const told = await tell(id, "confirmed").catch(() => ({ ok: false as const, error: "No connection" }));
@@ -166,7 +172,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
 }
 
 export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
-  const o = useData().orders.find((x) => x.id === id);
+  const { orders, requests } = useData();
+  const o = orders.find((x) => x.id === id);
   const { open, askDelete, toast } = useActions();
   const { amount: show, about } = useMoney();
   const owed = o ? balanceOf(o) : 0;
@@ -182,9 +189,10 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
     // The same id is kept until it lands, so pressing again after a dropped reply cannot pay twice.
     if (!(await run(() => recordPayment(o.id, payId, amount)))) return;
     setPayId(newId());
-    toast(amount === owed ? "Order paid in full" : `${lira(amount)} recorded, ${lira(owed - amount)} still owed`);
     setTyped(null);
     setError(undefined);
+    const done = amount === owed ? "Order paid in full" : `${lira(amount)} recorded, ${lira(owed - amount)} still owed`;
+    toast(tellsPaid(o, requests) ? await thanked(o.id, done) : done);
   };
   return (
     <Dialog title={o.party} note={<span className="flex items-center gap-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)} order, {formatLong(o.date)}</span>} onClose={onClose}
@@ -213,6 +221,7 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
               <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">Record a payment</p><p className="fig text-ink-2">{lira(owed)} owed</p></div>
               <Field label="Amount received" hint={about(amount)} error={error ?? problem}>{(p) => <MoneyInput {...p} value={amount} onChange={(n) => { setTyped(n); setError(undefined); }} />}</Field>
               <Button variant="primary" className="mt-3 w-full" disabled={busy} onClick={record}>{busy ? "Saving" : amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
+              {tellsPaid(o, requests) && <p className="mt-2 text-[13px] text-ink-3">They get a WhatsApp message saying their money arrived</p>}
             </div>
           )}
           {o.payment === "pending" && <PayLink key={owed} order={o} />}
