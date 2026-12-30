@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { MAX_MESSAGE, readWithAI } from "@/lib/ai";
 import { answer } from "@/lib/chat-worker";
 import { orderWaiting } from "@/lib/email/messages";
-import { SITE, send } from "@/lib/email/send";
+import { SITE, officeTeam, send } from "@/lib/email/send";
 import { parseMessage } from "@/lib/parse";
 import { draftOf } from "@/lib/requests";
 import { fromRow } from "@/lib/rows";
@@ -87,21 +87,21 @@ async function read(id: string, last: string) {
   });
   const { error } = await db.from("requests").update({ reading }).eq("id", id).eq("status", "waiting").eq("last_message", last);
   if (error) return console.error("whatsapp, saving the reading:", error.code);
-  if (reading.items.length) await tellOwners(id);
+  if (reading.items.length) await tellOffice(id);
 }
 
-/** One email to each owner for each order, however many messages it took. */
-async function tellOwners(id: string) {
+/** One email to each owner and office worker for each order, however many messages it took. */
+async function tellOffice(id: string) {
   const db = adminClient();
   const { data: mine, error } = await db.from("requests").update({ notified_at: new Date().toISOString() }).eq("id", id).eq("status", "waiting").is("notified_at", null).select().maybeSingle();
-  if (error) return console.error("whatsapp, owner email:", error.code);
+  if (error) return console.error("whatsapp, order email:", error.code);
   // Already announced, or already dealt with.
   if (!mine) return;
-  const [products, customers, markets, owners] = await Promise.all([
+  const [products, customers, markets, team] = await Promise.all([
     db.from("products").select("*"),
     db.from("customers").select("*").is("deleted_at", null),
     db.from("markets").select("*").is("deleted_at", null),
-    db.from("profiles").select("id, email").eq("role", "owner").eq("active", true),
+    officeTeam(),
   ]);
   const request = fromRow("requests", mine);
   const draft = draftOf(request, { customers: (customers.data ?? []).map((r) => fromRow("customers", r)), markets: (markets.data ?? []).map((r) => fromRow("markets", r)) });
@@ -110,7 +110,7 @@ async function tellOwners(id: string) {
     return p ? [{ name: p.name as string, qty, amount: qty * (draft.channel === "market" ? p.wholesale_price : p.retail_price) }] : [];
   });
   const email = orderWaiting({ name: draft.party || request.name || request.phone, items, missed: draft.missed ?? [], site: SITE });
-  const sent = await Promise.all((owners.data ?? []).map((o) => send(o.email, email, { once: `whatsapp-${id}-${o.id}` })));
+  const sent = await Promise.all(team.map((o) => send(o.email, email, { once: `whatsapp-${id}-${o.id}` })));
   // Nobody heard about it, so the next message from this person tries again.
   if (!sent.some(Boolean)) await db.from("requests").update({ notified_at: null }).eq("id", id);
 }

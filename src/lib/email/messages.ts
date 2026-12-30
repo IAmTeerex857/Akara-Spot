@@ -78,7 +78,7 @@ export function whoOwes(debts: Debt[], site: string): Email {
   };
 }
 
-/** To each owner, when an order comes in on WhatsApp. Nothing is confirmed to the customer until someone approves it. */
+/** To owners and office staff, when an order comes in on WhatsApp. Nothing is confirmed to the customer until someone approves it. */
 export function orderWaiting(v: { name: string; items: { name: string; qty: number; amount: number }[]; missed: string[]; site: string; fee?: number; where?: string; pay?: string }): Email {
   const total = lira(sum(v.items.map((i) => i.amount)) + (v.fee ?? 0));
   const units = count(sum(v.items.map((i) => i.qty)), "item");
@@ -88,28 +88,28 @@ export function orderWaiting(v: { name: string; items: { name: string; qty: numb
     preview: `${v.items.map((i) => `${i.qty} ${i.name}`).join(", ")}`,
     title: "A new order is waiting.",
     subtitle: "Check it, then approve it.",
-    lead: `${who} sent an order on WhatsApp. It is not in your orders until you or your staff check and save it.`,
+    lead: `${who} sent an order on WhatsApp. It is not in your orders until someone in the office checks and saves it.`,
     button: { label: "Check the order", href: `${v.site}/whatsapp` },
     section: {
       title: "What they asked for", facts: [{ value: total, label: "total at today's prices" }, { value: units, label: "in this order" }],
       lines: [...v.items.map((i) => ({ name: i.name, note: `Quantity ${i.qty}`, value: lira(i.amount) })), ...(v.fee === undefined ? [] : [{ name: "Delivery", note: "Fee", value: lira(v.fee) }])],
       after: v.where || v.pay ? [v.where && oneLine(v.where), v.pay && `Payment: ${v.pay}`].filter(Boolean).join(". ") + "." : v.missed.length ? `Also asked for, but not on your menu or not clear: ${v.missed.map(oneLine).join(", ")}.` : undefined,
     },
-    why: "You get this for every WhatsApp order because you are an owner.",
+    why: "You get this for every WhatsApp order because you work in the Akara Spot office.",
   };
 }
 
-/** To each owner, when someone on WhatsApp needs a person. */
+/** To owners and office staff, when someone on WhatsApp needs a person. */
 export function needsPerson(v: { name: string; about: "person" | "receipt"; total: number; site: string }): Email {
   const who = oneLine(v.name) || "A customer", receipt = v.about === "receipt";
   return {
     subject: receipt ? `${who} sent a payment receipt` : `${who} needs an answer on WhatsApp`,
     preview: receipt ? "Check that the money has arrived" : "They are waiting for a person",
     title: receipt ? "A receipt came in." : "Someone is waiting for you.",
-    subtitle: receipt ? "Check your bank before you trust it." : "The automatic replies have stopped for them.",
-    lead: receipt ? `${who} sent a photo or file for their bank transfer. Check that the money is really in your account, then record the payment on their order.` : `${who} needs a person on WhatsApp${v.total ? `, and has ${lira(v.total)} of food in their basket` : ""}. Answer them from the WhatsApp page.`,
+    subtitle: receipt ? "Check the bank before you trust it." : "The automatic replies have stopped for them.",
+    lead: receipt ? `${who} sent a photo or file for their bank transfer. Check that the money is really in the bank account, then record the payment on their order.` : `${who} needs a person on WhatsApp${v.total ? `, and has ${lira(v.total)} of food in their basket` : ""}. Answer them from the WhatsApp page.`,
     button: { label: receipt ? "See the receipt" : "Answer them", href: `${v.site}/whatsapp` },
-    why: "You get this because you are an owner and a customer is waiting.",
+    why: "You get this because you work in the Akara Spot office and a customer is waiting.",
   };
 }
 

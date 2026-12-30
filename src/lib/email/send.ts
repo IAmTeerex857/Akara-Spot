@@ -25,6 +25,13 @@ export async function send(to: string, email: Email, opts: { replyTo?: string | 
   }
 }
 
+/** Everyone who deals with orders: owners and office staff, never drivers or people who are switched off. */
+export async function officeTeam(): Promise<{ id: string; email: string }[]> {
+  const { data, error } = await adminClient().from("profiles").select("id, email").in("role", ["owner", "staff"]).eq("active", true);
+  if (error) console.error("email: no team list", error.code);
+  return data ?? [];
+}
+
 /** Replies go to the owner, so nobody writes to an address no one reads. */
 export async function ownerEmail(): Promise<string | null> {
   const { data } = await adminClient().from("profiles").select("email").eq("role", "owner").eq("active", true).order("created_at").limit(1).maybeSingle();

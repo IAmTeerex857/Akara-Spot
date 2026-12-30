@@ -46,7 +46,7 @@ export interface Step {
   out: Out[];
   status?: "chatting" | "waiting" | "dismissed";
   human?: true;
-  /** Email the owners. */
+  /** Email the owners and office staff. */
   tell?: "order" | "person" | "receipt";
 }
 

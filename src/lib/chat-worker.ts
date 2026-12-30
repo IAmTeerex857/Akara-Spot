@@ -4,7 +4,7 @@ import { balanceOf, orderTotal } from "@/lib/calc";
 import { type Shopfront, type Step, next, needsReading, PAY } from "@/lib/chat";
 import { canSend, sendAll, typing } from "@/lib/chat-send";
 import { needsPerson, orderWaiting } from "@/lib/email/messages";
-import { SITE, send } from "@/lib/email/send";
+import { SITE, officeTeam, send } from "@/lib/email/send";
 import { parseMessage } from "@/lib/parse";
 import { linksReady } from "@/lib/pay-link";
 import { samePhone } from "@/lib/requests";
@@ -87,7 +87,7 @@ async function one(r: Row, batch: ChatMessage[], move: (v: object) => Promise<Ro
   const failed = out.some((o) => o.failed);
   const saved = await move({ p_seen: batch.map((b) => b.id), p_out: out, p_cart: step.cart, p_status: failed && step.status !== "dismissed" ? "waiting" : step.status, p_human: failed || step.human });
   // An order counts as placed even when our thank-you did not get through.
-  if (step.tell || failed) await tellOwners(r, step, shop, step.tell ?? "person");
+  if (step.tell || failed) await tellOffice(r, step, shop, step.tell ?? "person");
   return saved;
 }
 
@@ -112,13 +112,12 @@ async function shopfront(r: Row): Promise<Shopfront> {
 }
 
 /** Never stops the customer getting their answer. */
-async function tellOwners(r: Row, step: Step, shop: Shopfront, about: "order" | "person" | "receipt") {
+async function tellOffice(r: Row, step: Step, shop: Shopfront, about: "order" | "person" | "receipt") {
   const db = adminClient(), c = step.cart, name = r.name || r.phone;
   const items = c.items.flatMap((i) => { const p = shop.products.find((x) => x.id === i.productId); return p ? [{ name: p.name, qty: i.qty, unitPrice: p.price, amount: i.qty * p.price }] : []; });
   const email = about === "order"
     ? orderWaiting({ name, items, missed: [], site: SITE, fee: c.how === "delivery" ? c.area?.fee : undefined, where: c.how === "pickup" ? "They will collect it" : [c.area?.name, c.address].filter(Boolean).join(": "), pay: c.pay && PAY[c.pay] })
     : needsPerson({ name, about, total: items.length ? orderTotal(items) : 0, site: SITE });
-  const { data: owners } = await db.from("profiles").select("id, email").eq("role", "owner").eq("active", true);
-  const sent = await Promise.all((owners ?? []).map((o) => send(o.email, email, { once: `whatsapp-${about}-${r.id}-${about === "order" ? c.round : 1}-${o.id}` })));
+  const sent = await Promise.all((await officeTeam()).map((o) => send(o.email, email, { once: `whatsapp-${about}-${r.id}-${about === "order" ? c.round : 1}-${o.id}` })));
   if (sent.some(Boolean)) await db.from("requests").update({ notified_at: new Date().toISOString() }).eq("id", r.id);
 }
