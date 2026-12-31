@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Link2, MapPin, Pencil } from "lucide-react";
 import { type LinkResult, paymentLink } from "@/app/(app)/orders/actions";
 import { tell, thank } from "@/app/(app)/whatsapp/actions";
@@ -45,7 +45,7 @@ interface Line {
 
 export function OrderForm({ order, from, onClose }: { order?: Order; from?: OrderSource; onClose: () => void }) {
   const { products, customers, markets, requests, shop } = useData();
-  const { toast } = useActions();
+  const { open, toast } = useActions();
   const { about } = useMoney();
   // Everything typed lives here, so a save from someone else can never wipe it.
   const [channel, setChannel] = useState<Channel>(order?.channel ?? from?.channel ?? "walk-in");
@@ -54,6 +54,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
   const [date, setDate] = useState(order?.date ?? today());
   const [payment, setPayment] = useState<PaymentStatus>(order?.payment ?? (channel === "market" || from?.request ? "pending" : "paid"));
   const [ownPayment, setOwnPayment] = useState(Boolean(order || from?.request));
+  // Saved as pending, then the order opens with its payment link ready to copy.
+  const [byLink, setByLink] = useState(false);
   const price = (id: string, c: Channel) => { const p = products.find((x) => x.id === id)!; return c === "market" ? p.wholesalePrice : p.retailPrice; };
   const [lines, setLines] = useState<Line[]>(() =>
     products.map((p) => {
@@ -95,7 +97,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
     setErrors(e);
     if (Object.keys(e).length) return;
     if (!(await run(async () => { if (request?.status === "chatting") throw new Error("They are changing this order. Wait for them to send it again"); if (request && request.status !== "waiting") throw new Error("Someone has already dealt with this message"); await saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment, ...(bring && { fee: charge, delivery: { ...bring, address: bring.address?.trim() || undefined } }) }); }))) return;
-    close();
+    if (byLink) void open({ t: "detail", id, link: true });
+    else close();
     if (order && order.payment === "pending" && payment === "paid" && balanceOf(order) > 0 && tellsPaid(order, requests)) return toast(await thanked(id, "Order updated"));
     if (order || !request || !shop.repliesOn) return toast(order ? "Order updated" : `Order saved, ${lira(total)}`);
     toast("Order saved. Telling the customer");
@@ -108,7 +111,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
       footer={(close) => (
         <><Problem className="mb-3">{problem}</Problem><div className="flex items-center justify-between gap-4">
           <div><p className="text-[13px] text-ink-3">Total</p><p className="fig text-2xl leading-8 tracking-[-0.02em]"><Rolling text={lira(total)} /></p>{about(total) && <p className="fig text-[13px] text-ink-3">{about(total)}</p>}</div>
-          <Button variant="primary" size="lg" disabled={busy} onClick={() => save(close)}>{busy ? "Saving" : order ? "Save changes" : request && shop.repliesOn ? "Save and tell them" : "Save order"}</Button>
+          <Button variant="primary" size="lg" disabled={busy} onClick={() => save(close)}>{busy ? "Saving" : byLink ? "Save and get link" : order ? "Save changes" : request && shop.repliesOn ? "Save and tell them" : "Save order"}</Button>
         </div></>
       )}>
       {() => (
@@ -163,7 +166,8 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
           )}
           <div>
             <p className="mb-1.5 text-[13px] font-medium">Payment</p>
-            <Segmented full label="Payment" value={payment} onChange={(v) => { setPayment(v); setOwnPayment(true); setTouched(true); }} options={[{ id: "paid", label: "Paid" }, { id: "pending", label: "Pending" }]} />
+            <Segmented<PaymentStatus | "link"> full label="Payment" value={byLink ? "link" : payment} onChange={(v) => { setByLink(v === "link"); setPayment(v === "link" ? "pending" : v); setOwnPayment(true); setTouched(true); }} options={[{ id: "paid", label: "Paid" }, { id: "pending", label: "Pending" }, ...(order ? [] : [{ id: "link" as const, label: "Payment link" }])]} />
+            {byLink && <p className="mt-1.5 text-[13px] text-ink-3">You get a link to send them. The order turns to Paid when they pay</p>}
           </div>
         </div>
       )}
@@ -171,7 +175,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
   );
 }
 
-export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
+export function OrderDetail({ id, link, onClose }: { id: string; link?: boolean; onClose: () => void }) {
   const { orders, requests } = useData();
   const o = orders.find((x) => x.id === id);
   const { open, askDelete, toast } = useActions();
@@ -215,6 +219,7 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
               {o.fee > 0 && <tr><td className="py-3 font-sans" colSpan={3}>Delivery</td><td className="text-right">{show(o.fee)}</td></tr>}
             </tbody>
           </table>
+          {link && o.payment === "pending" && <PayLink key={owed} order={o} now={!o.payments.length} />}
           {o.delivery && <Bring order={o} />}
           {o.payment === "pending" && (
             <div className="rounded-2xl bg-sunken p-4">
@@ -224,7 +229,7 @@ export function OrderDetail({ id, onClose }: { id: string; onClose: () => void }
               {tellsPaid(o, requests) && <p className="mt-2 text-[13px] text-ink-3">They get a WhatsApp message saying their money arrived</p>}
             </div>
           )}
-          {o.payment === "pending" && <PayLink key={owed} order={o} />}
+          {!link && o.payment === "pending" && <PayLink key={owed} order={o} />}
           {o.payments.length > 0 && (
             <div>
               <h3 className="mb-1 text-sm">Payments</h3>
@@ -265,7 +270,7 @@ function Bring({ order }: { order: Order }) {
 }
 
 /** A page where the customer pays exactly what is owed. The order marks itself paid when the money lands. */
-function PayLink({ order }: { order: Order }) {
+function PayLink({ order, now }: { order: Order; now?: boolean }) {
   const { toast } = useActions();
   const { busy, problem, run } = useSave();
   const [link, setLink] = useState<Extract<LinkResult, { ok: true }> | null>(null);
@@ -273,6 +278,13 @@ function PayLink({ order }: { order: Order }) {
     const r = await paymentLink(order.id).catch(() => ({ ok: false as const, error: "No connection. Check your signal, then try again" }));
     if (!r.ok) throw new Error(r.error);
     setLink(r);
+  });
+  // Asked for while saving the order, so it is made without another press. Once only.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!now || started.current) return;
+    started.current = true;
+    void make();
   });
   const words = link && `Akara Spot: please pay ${lira(link.lira)} (${format(link.naira, "NGN")}) here: ${link.url}`;
   const until = link && new Date(link.expiresAt).toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: BUSINESS_TZ });

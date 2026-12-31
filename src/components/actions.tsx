@@ -16,7 +16,7 @@ const QuickAdd = dynamic(() => import("./quick-add").then((m) => m.QuickAdd), { 
 
 export type Modal =
   | { t: "order"; order?: Order; from?: OrderSource }
-  | { t: "detail"; id: string }
+  | { t: "detail"; id: string; link?: boolean }
   | { t: "batch"; list: OrderSource[] }
   | { t: "quick" }
   | { t: "command" }
@@ -91,7 +91,7 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
       {m && (
         <div key={key}>
           {m.t === "order" && <OrderForm order={m.order} from={m.from} onClose={close} />}
-          {m.t === "detail" && <OrderDetail id={m.id} onClose={close} />}
+          {m.t === "detail" && <OrderDetail id={m.id} link={m.link} onClose={close} />}
           {m.t === "batch" && <BatchForm list={m.list} onClose={close} />}
           {m.t === "quick" && <QuickAdd onClose={close} />}
           {m.t === "command" && <CommandMenu onClose={close} />}
