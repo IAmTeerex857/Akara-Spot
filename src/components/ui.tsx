@@ -35,9 +35,10 @@ export function IconButton({ label, className, ...p }: ButtonHTMLAttributes<HTML
   );
 }
 
-/** A bin whose lid lifts on hover, before the confirmation opens. Only the owner can delete. */
-export function DeleteButton({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
-  if (useMe().role !== "owner") return null;
+/** A bin whose lid lifts on hover, before the confirmation opens. Only the owner can delete, except orders, which office staff can too. */
+export function DeleteButton({ label, onClick, className, staff }: { label: string; onClick: () => void; className?: string; staff?: boolean }) {
+  const { role } = useMe();
+  if (role !== "owner" && !(staff && role === "staff")) return null;
   return (
     <IconButton label={label} onClick={onClick} className={cx("group/bin hover:bg-bad-soft hover:text-bad", className)}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

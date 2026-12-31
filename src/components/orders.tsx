@@ -202,7 +202,7 @@ export function OrderDetail({ id, link, onClose }: { id: string; link?: boolean;
     <Dialog title={o.party} note={<span className="flex items-center gap-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)} order, {formatLong(o.date)}</span>} onClose={onClose}
       footer={(close) => (
         <div className="flex items-center justify-between gap-2">
-          <DeleteButton label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${show(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" }); }} />
+          <DeleteButton staff label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${show(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" }); }} />
           <Button className="ml-auto" onClick={() => open({ t: "order", order: o })}><Pencil {...icon} />Edit order</Button>
         </div>
       )}>

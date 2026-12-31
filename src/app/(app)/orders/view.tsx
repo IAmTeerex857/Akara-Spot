@@ -57,7 +57,7 @@ export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
                     <td className="hidden truncate pr-4 text-ink-3 xl:table-cell">{itemsText(o)}</td>
                     <td className="fig text-right">{amount(o.total)}</td>
                     <td className="pl-6"><PaymentBadge order={o} /></td>
-                    <td className="pr-4" onClick={(e) => e.stopPropagation()}><span className="flex justify-end"><IconButton label={`Edit order for ${o.party}`} onClick={() => open({ t: "order", order: o })}><Pencil {...icon} /></IconButton><DeleteButton label={`Delete order for ${o.party}`} onClick={() => del(o)} /></span></td>
+                    <td className="pr-4" onClick={(e) => e.stopPropagation()}><span className="flex justify-end"><IconButton label={`Edit order for ${o.party}`} onClick={() => open({ t: "order", order: o })}><Pencil {...icon} /></IconButton><DeleteButton staff label={`Delete order for ${o.party}`} onClick={() => del(o)} /></span></td>
                   </tr>
                 ))}
               </tbody>
@@ -70,7 +70,7 @@ export function Orders({ q: q0, pending }: { q: string; pending: boolean }) {
                     <span className="mt-0.5 block truncate text-[13px] text-ink-3">{itemsText(o)}</span>
                     <span className="mt-2 flex items-center justify-between"><span className="flex items-center gap-2 text-[13px] text-ink-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)}, {formatDate(o.date)}</span><PaymentBadge order={o} /></span>
                   </button>
-                  <DeleteButton label={`Delete order for ${o.party}`} onClick={() => del(o)} />
+                  <DeleteButton staff label={`Delete order for ${o.party}`} onClick={() => del(o)} />
                 </li>
               ))}
             </ul>
