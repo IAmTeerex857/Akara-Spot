@@ -7,7 +7,7 @@ import { mayOpen } from "./me";
 import { supabase } from "./supabase/client";
 import type { Me } from "./types";
 
-const PAGES = [...ALL.map((i) => i.href), "/deliveries/new", "/orders?status=pending"];
+const PAGES = [...ALL.map((i) => i.href), "/deliveries/new", "/orders?status=pending", "/orders?status=pre"];
 
 /** Fetches every page this person may open ahead of time. Pages hold no records, so opening one then needs no server. */
 export function useInstantPages(me: Me, path: string) {

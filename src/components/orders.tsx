@@ -4,16 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Link2, MapPin, Pencil } from "lucide-react";
 import { type LinkResult, paymentLink } from "@/app/(app)/orders/actions";
 import { tell, thank } from "@/app/(app)/whatsapp/actions";
-import { balanceOf, byName, count, orderTotal, paidOn } from "@/lib/calc";
+import { balanceOf, byName, count, orderTotal, paidOn, statusOf } from "@/lib/calc";
 import { PAY } from "@/lib/chat";
 import { useMoney } from "@/lib/currency";
 import { BUSINESS_TZ, formatDate, formatLong, today } from "@/lib/dates";
 import { format, lira } from "@/lib/money";
 import { messageText } from "@/lib/requests";
 import type { ParsedMessage } from "@/lib/parse";
-import { newId, recordPayment, saveOrder, useData } from "@/lib/store";
-import { CHANNELS, type Channel, type Order, type OrderDelivery, type PayBy, type PaymentStatus, type Stage } from "@/lib/types";
+import { deliverOrder, newId, recordPayment, saveOrder, useData } from "@/lib/store";
+import { CHANNELS, type Channel, type Order, type OrderDelivery, type OrderStatus, type PayBy, type PaymentStatus, STATUSES, type Stage } from "@/lib/types";
 import { useActions } from "./actions";
+import { Tick } from "./forms";
 import { PartyInput } from "./party";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { Badge, Button, DeleteButton, Dialog, Dot, Field, Input, MoneyInput, Problem, QtyInput, Rolling, Segmented, Select, cx, icon, useSave } from "./ui";
@@ -22,8 +23,10 @@ export const channelLabel = (c: Channel) => CHANNELS.find((x) => x.id === c)!.la
 export const channelColor = (c: Channel) => `var(--ch-${c})`;
 export const itemsText = (o: Order) => o.items.map((i) => `${i.qty} ${i.name}`).join(", ");
 export function PaymentBadge({ order }: { order: Order }) {
+  const some = paidOn(order) > 0;
+  if (order.pre) return <Badge tone="pre">{order.payment === "paid" ? "Pre-order, paid" : some ? "Pre-order, part paid" : "Pre-order"}</Badge>;
   if (order.payment === "paid") return <Badge tone="good">Paid</Badge>;
-  return paidOn(order) > 0 ? <Badge tone="accent">Part paid</Badge> : <Badge tone="warn">Pending</Badge>;
+  return some ? <Badge tone="accent">Part paid</Badge> : <Badge tone="warn">On credit</Badge>;
 }
 
 /** Whether to tell the customer that their money arrived: they ordered on WhatsApp and pay by transfer or online. */
@@ -52,10 +55,12 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
   const [party, setParty] = useState(order ? (order.party === "Walk-in" ? "" : order.party) : (from?.party ?? ""));
   const [partyId, setPartyId] = useState(order?.partyId ?? from?.partyId);
   const [date, setDate] = useState(order?.date ?? today());
-  const [payment, setPayment] = useState<PaymentStatus>(order?.payment ?? (channel === "market" || from?.request ? "pending" : "paid"));
-  const [ownPayment, setOwnPayment] = useState(Boolean(order || from?.request));
-  // Saved as pending, then the order opens with its payment link ready to copy.
-  const [byLink, setByLink] = useState(false);
+  // Nothing from a message has been handed over yet.
+  const [status, setStatus] = useState<OrderStatus>(order ? statusOf(order) : from ? "pre" : channel === "market" ? "credit" : "paid");
+  const [ownStatus, setOwnStatus] = useState(Boolean(order || from));
+  // Once saved, the order opens with its payment link ready to copy.
+  const [wantsLink, setWantsLink] = useState(false);
+  const byLink = wantsLink && !order && status !== "paid";
   const price = (id: string, c: Channel) => { const p = products.find((x) => x.id === id)!; return c === "market" ? p.wholesalePrice : p.retailPrice; };
   const [lines, setLines] = useState<Line[]>(() =>
     products.map((p) => {
@@ -72,6 +77,9 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
   const [fee, setFee] = useState(order?.fee ?? from?.fee ?? 0);
   const charge = bring?.how === "pickup" ? 0 : fee;
   const total = orderTotal(lines) + charge;
+  // A pre-order that was paid early stays paid.
+  const early = order ? paidOn(order) : 0;
+  const payment: PaymentStatus = status === "paid" || (status === "pre" && early > 0 && early >= total) ? "paid" : "pending";
   // They may write again, or a colleague may add the order, while this form is open.
   const request = from?.request ? requests.find((r) => r.id === from.request) : undefined;
   const message = request ? messageText(request) : from?.message;
@@ -83,7 +91,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
     setTouched(true);
     if (crossed) { setPartyId(options.length && partyId ? undefined : partyId); if (partyId) setParty(""); }
     setLines((l) => l.map((x) => (x.own ? x : { ...x, unitPrice: price(x.productId, c) })));
-    if (!ownPayment) setPayment(c === "market" ? "pending" : "paid");
+    if (!ownStatus) setStatus(c === "market" ? "credit" : "paid");
     setErrors({});
   };
   const edit = (i: number, patch: Partial<Line>) => { setTouched(true); setErrors((e) => ({ ...e, items: undefined })); setLines((l) => l.map((x, n) => (n === i ? { ...x, ...patch } : x))); };
@@ -96,7 +104,7 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
     if (!date) e.date = "Pick a date";
     setErrors(e);
     if (Object.keys(e).length) return;
-    if (!(await run(async () => { if (request?.status === "chatting") throw new Error("They are changing this order. Wait for them to send it again"); if (request && request.status !== "waiting") throw new Error("Someone has already dealt with this message"); await saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment, ...(bring && { fee: charge, delivery: { ...bring, address: bring.address?.trim() || undefined } }) }); }))) return;
+    if (!(await run(async () => { if (request?.status === "chatting") throw new Error("They are changing this order. Wait for them to send it again"); if (request && request.status !== "waiting") throw new Error("Someone has already dealt with this message"); await saveOrder({ id, channel, date, items, party: party.trim(), partyId, payment, pre: status === "pre", ...(bring && { fee: charge, delivery: { ...bring, address: bring.address?.trim() || undefined } }) }); }))) return;
     if (byLink) void open({ t: "detail", id, link: true });
     else close();
     if (order && order.payment === "pending" && payment === "paid" && balanceOf(order) > 0 && tellsPaid(order, requests)) return toast(await thanked(id, "Order updated"));
@@ -165,9 +173,10 @@ export function OrderForm({ order, from, onClose }: { order?: Order; from?: Orde
             </fieldset>
           )}
           <div>
-            <p className="mb-1.5 text-[13px] font-medium">Payment</p>
-            <Segmented<PaymentStatus | "link"> full label="Payment" value={byLink ? "link" : payment} onChange={(v) => { setByLink(v === "link"); setPayment(v === "link" ? "pending" : v); setOwnPayment(true); setTouched(true); }} options={[{ id: "paid", label: "Paid" }, { id: "pending", label: "Pending" }, ...(order ? [] : [{ id: "link" as const, label: "Payment link" }])]} />
-            {byLink && <p className="mt-1.5 text-[13px] text-ink-3">You get a link to send them. The order turns to Paid when they pay</p>}
+            <p className="mb-1.5 text-[13px] font-medium">Status</p>
+            <Segmented full label="Status" value={status} onChange={(v) => { setStatus(v); setOwnStatus(true); setTouched(true); }} options={STATUSES} />
+            <p className="mt-1.5 text-[13px] text-ink-3">{STATUSES.find((s) => s.id === status)!.note}</p>
+            {!order && status !== "paid" && <label className="mt-3 flex items-center gap-3"><Tick on={wantsLink} label="Get a payment link" onChange={() => { setWantsLink(!wantsLink); setTouched(true); }} /><span><span className="block font-medium">Get a payment link</span><span className="block text-[13px] text-ink-3">Ready to copy and send as soon as you save</span></span></label>}
           </div>
         </div>
       )}
@@ -185,6 +194,7 @@ export function OrderDetail({ id, link, onClose }: { id: string; link?: boolean;
   const [error, setError] = useState<string>();
   const [payId, setPayId] = useState(newId);
   const { busy, problem, run } = useSave();
+  const handing = useSave();
   if (!o) return null;
   const amount = typed ?? owed;
   const record = async () => {
@@ -198,11 +208,16 @@ export function OrderDetail({ id, link, onClose }: { id: string; link?: boolean;
     const done = amount === owed ? "Order paid in full" : `${lira(amount)} recorded, ${lira(owed - amount)} still owed`;
     toast(tellsPaid(o, requests) ? await thanked(o.id, done) : done);
   };
+  const deliver = async (paid: boolean) => {
+    if (!(await handing.run(() => deliverOrder(o.id, paid)))) return;
+    const done = !owed ? "Delivered" : paid ? "Delivered and paid" : `Delivered, ${lira(owed)} on credit`;
+    toast(paid && owed && tellsPaid(o, requests) ? await thanked(o.id, done) : done);
+  };
   return (
     <Dialog title={o.party} note={<span className="flex items-center gap-2"><Dot color={channelColor(o.channel)} />{channelLabel(o.channel)} order, {formatLong(o.date)}</span>} onClose={onClose}
       footer={(close) => (
         <div className="flex items-center justify-between gap-2">
-          <DeleteButton staff label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${show(o.total)}. Revenue and outstanding credit will change to match.`, done: "Order deleted" }); }} />
+          <DeleteButton staff label="Delete order" onClick={() => { close(); askDelete({ collection: "orders", id: o.id, title: "Delete this order?", note: `${o.party}, ${show(o.total)}. Your totals will change to match.`, done: "Order deleted" }); }} />
           <Button className="ml-auto" onClick={() => open({ t: "order", order: o })}><Pencil {...icon} />Edit order</Button>
         </div>
       )}>
@@ -219,13 +234,24 @@ export function OrderDetail({ id, link, onClose }: { id: string; link?: boolean;
               {o.fee > 0 && <tr><td className="py-3 font-sans" colSpan={3}>Delivery</td><td className="text-right">{show(o.fee)}</td></tr>}
             </tbody>
           </table>
+          {o.pre && (
+            <div className="rounded-2xl bg-pre-soft p-4">
+              <p className="font-medium">Not delivered yet</p>
+              <p className="text-[13px] text-ink-2">{owed ? "Tap one when they have it. It counts as a sale from that day" : "Already paid. It counts as a sale from the day you deliver it"}</p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <Button variant="primary" disabled={handing.busy} onClick={() => deliver(true)} className={owed ? "" : "sm:col-span-2"}>{handing.busy ? "Saving" : owed ? "Delivered and paid" : "Mark as delivered"}</Button>
+                {owed > 0 && <Button disabled={handing.busy} onClick={() => deliver(false)}>Delivered, on credit</Button>}
+              </div>
+              <Problem className="mt-3">{handing.problem}</Problem>
+            </div>
+          )}
           {link && o.payment === "pending" && <PayLink key={owed} order={o} now={!o.payments.length} />}
           {o.delivery && <Bring order={o} />}
           {o.payment === "pending" && (
             <div className="rounded-2xl bg-sunken p-4">
-              <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">Record a payment</p><p className="fig text-ink-2">{lira(owed)} owed</p></div>
+              <div className="mb-3 flex items-baseline justify-between"><p className="font-medium">{o.pre ? "Paid before delivery?" : "Record a payment"}</p><p className="fig text-ink-2">{lira(owed)} {o.pre ? "to pay" : "owed"}</p></div>
               <Field label="Amount received" hint={about(amount)} error={error ?? problem}>{(p) => <MoneyInput {...p} value={amount} onChange={(n) => { setTyped(n); setError(undefined); }} />}</Field>
-              <Button variant="primary" className="mt-3 w-full" disabled={busy} onClick={record}>{busy ? "Saving" : amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
+              <Button variant={o.pre ? undefined : "primary"} className="mt-3 w-full" disabled={busy} onClick={record}>{busy ? "Saving" : amount === owed ? "Mark as paid in full" : "Record part payment"}</Button>
               {tellsPaid(o, requests) && <p className="mt-2 text-[13px] text-ink-3">They get a WhatsApp message saying their money arrived</p>}
             </div>
           )}

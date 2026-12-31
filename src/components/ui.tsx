@@ -84,7 +84,7 @@ export function Stat({ label, value, note, className }: { label: string; value: 
     </div>
   );
 }
-const TONE = { good: "bg-good-soft text-good", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad", plain: "bg-sunken text-ink-2", accent: "bg-accent-soft text-accent-ink" };
+const TONE = { good: "bg-good-soft text-good", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad", plain: "bg-sunken text-ink-2", accent: "bg-accent-soft text-accent-ink", pre: "bg-pre-soft text-pre" };
 export const Badge = ({ tone = "plain", children }: { tone?: keyof typeof TONE; children: ReactNode }) => (
   <span className={cx("inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-medium", TONE[tone])}>{children}</span>
 );

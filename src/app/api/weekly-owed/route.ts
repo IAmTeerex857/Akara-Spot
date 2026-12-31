@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const db = adminClient();
   const rows: Row[] = [];
   for (let n = 0; ; n++) {
-    const { data, error } = await db.from("orders").select("*").eq("payment", "pending").is("deleted_at", null).order("id").range(n * PAGE, (n + 1) * PAGE - 1);
+    const { data, error } = await db.from("orders").select("*").eq("payment", "pending").eq("pre_order", false).is("deleted_at", null).order("id").range(n * PAGE, (n + 1) * PAGE - 1);
     if (error) return Response.json({ error: "Could not read orders" }, { status: 500 });
     rows.push(...data);
     if (data.length < PAGE) break;

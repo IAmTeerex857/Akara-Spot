@@ -47,7 +47,7 @@ export function Team() {
       </ul>
       <label className="flex items-center gap-3 px-5 py-4 md:px-6">
         <Tick on={staffSeeFinancials} label="Office staff see financials" onChange={() => { if (!money.busy) void money.run(() => setStaffMoney(!staffSeeFinancials)).then((ok) => ok && toast(staffSeeFinancials ? "Office staff no longer see financials" : "Office staff now see financials")); }} />
-        <span><span className="block font-medium">Office staff see financials</span><span className="block text-[13px] text-ink-3">Revenue, all expenses and net profit. Drivers never see them</span></span>
+        <span><span className="block font-medium">Office staff see financials</span><span className="block text-[13px] text-ink-3">Sales, money received, all expenses and net profit. Drivers never see them</span></span>
       </label>
       {money.problem && <Problem className="mx-5 mb-4 md:mx-6">{money.problem}</Problem>}
       {edit && <MemberForm key={edit === "new" ? "new" : edit.id} rec={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={(notEmailed) => { read(); void load(); if (notEmailed) setReset({ rec: notEmailed, problem: "The login was made, but the email did not go. Send it again, or set a password yourself below" }); }} />}

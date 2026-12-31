@@ -1,5 +1,5 @@
-import type { DB } from "./types.ts";
-import { balanceOf, newestFirst, paidOn } from "./calc.ts";
+import { type DB, STATUSES } from "./types.ts";
+import { balanceOf, newestFirst, paidOn, statusOf } from "./calc.ts";
 
 type Cell = string | number;
 /** Quotes when needed, and stops a name such as "=1+1" from running as a spreadsheet formula. */
@@ -12,11 +12,11 @@ export const toCSV = (rows: Cell[][]) => rows.map((r) => r.map(cell).join(",")).
 
 export function ordersCSV(db: DB, orders = db.orders) {
   return toCSV([
-    ["Date", "Channel", "Customer or market", ...db.products.map((p) => p.name), "Delivery (TL)", "Total (TL)", "Paid (TL)", "Balance (TL)", "Payment"],
+    ["Date", "Channel", "Customer or market", ...db.products.map((p) => p.name), "Delivery (TL)", "Total (TL)", "Paid (TL)", "Balance (TL)", "Status"],
     ...newestFirst(orders).map((o) => [
       o.date, o.channel, o.party,
       ...db.products.map((p) => o.items.filter((i) => i.productId === p.id).reduce((n, i) => n + i.qty, 0)),
-      o.fee ?? 0, o.total, paidOn(o), balanceOf(o), o.payment,
+      o.fee ?? 0, o.total, paidOn(o), balanceOf(o), STATUSES.find((s) => s.id === statusOf(o))!.label,
     ]),
   ]);
 }

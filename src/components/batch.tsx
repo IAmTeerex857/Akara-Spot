@@ -7,13 +7,13 @@ import { useMoney } from "@/lib/currency";
 import { today } from "@/lib/dates";
 import { lira } from "@/lib/money";
 import { newId, saveOrder, useData } from "@/lib/store";
-import { CHANNELS, type Channel, type PaymentStatus } from "@/lib/types";
+import { CHANNELS, type Channel, type OrderStatus, STATUSES } from "@/lib/types";
 import { useActions } from "./actions";
 import type { OrderSource } from "./orders";
 import { PartyInput } from "./party";
 import { Button, Dialog, Field, IconButton, Input, Problem, QtyInput, Rolling, Segmented, icon, useSave } from "./ui";
 
-interface Draft { id: string; message: string; party: string; partyId?: string; channel: Channel; qty: Record<string, number>; payment: PaymentStatus; missed: string[]; simple?: boolean; open: boolean; error?: string }
+interface Draft { id: string; message: string; party: string; partyId?: string; channel: Channel; qty: Record<string, number>; status: OrderStatus; missed: string[]; simple?: boolean; open: boolean; error?: string }
 
 /** Several orders from one paste, checked together. Each is saved on its own, so one that fails never holds back the rest. */
 export function BatchForm({ list, onClose }: { list: OrderSource[]; onClose: () => void }) {
@@ -24,7 +24,7 @@ export function BatchForm({ list, onClose }: { list: OrderSource[]; onClose: () 
   const [date, setDate] = useState(today);
   const [rows, setRows] = useState<Draft[]>(() => list.map((o) => ({
     id: newId(), message: o.message, party: o.party, partyId: o.partyId, channel: o.channel, qty: Object.fromEntries(o.items.map((i) => [i.productId, i.qty])),
-    payment: o.channel === "market" ? "pending" : "paid", missed: o.missed ?? [], simple: o.simple, open: !o.items.length,
+    status: "pre", missed: o.missed ?? [], simple: o.simple, open: !o.items.length,
   })));
   const options = useMemo(() => byName([...customers.map((c) => ({ id: c.id, name: c.name, note: undefined as string | undefined })), ...markets.map((m) => ({ id: m.id, name: m.name, note: "Market" }))]), [customers, markets]);
   const edit = (id: string, patch: Partial<Draft>) => setRows((l) => l.map((r) => (r.id === id ? { ...r, error: undefined, ...patch } : r)));
@@ -40,7 +40,7 @@ export function BatchForm({ list, onClose }: { list: OrderSource[]; onClose: () 
       if (!date) throw new Error("Pick a date");
       for (const r of ready) {
         // The id stays with the row, so trying again after a dropped reply cannot save it twice.
-        try { await saveOrder({ id: r.id, channel: r.channel, date, items: itemsOf(r), party: r.party.trim(), partyId: r.partyId, payment: r.payment }); }
+        try { await saveOrder({ id: r.id, channel: r.channel, date, items: itemsOf(r), party: r.party.trim(), partyId: r.partyId, payment: r.status === "paid" ? "paid" : "pending", pre: r.status === "pre" }); }
         catch (e) { throw new Error(`${saved ? `${count(saved, "order")} saved. The ones still here are not. ` : ""}${(e as Error).message}`); }
         saved++;
         setRows((l) => l.filter((x) => x.id !== r.id));
@@ -71,16 +71,16 @@ export function BatchForm({ list, onClose }: { list: OrderSource[]; onClose: () 
                     <p className="min-w-0 whitespace-pre-wrap break-words text-ink-2">{r.message}</p>
                     <IconButton label={`Leave out ${label}`} disabled={busy} onClick={() => setRows((l) => l.filter((x) => x.id !== r.id))} className="-mr-2 -mt-2.5 md:-mt-2"><Trash2 {...icon} /></IconButton>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <div className="grid gap-3">
                     <Field label={r.channel === "market" ? "Market" : "Customer"} error={r.error}>
                       {(p) => <PartyInput {...p} value={r.party} options={options} placeholder="Choose or type a name" onChange={(party, partyId) => {
                         // Picking a saved name also says which kind of order it is.
                         const market = partyId ? markets.some((m) => m.id === partyId) : r.channel === "market";
                         const channel: Channel = market ? "market" : r.channel === "market" ? "direct" : r.channel;
-                        edit(r.id, { party, partyId, channel, ...(channel !== r.channel && { payment: market ? "pending" : "paid" }) });
+                        edit(r.id, { party, partyId, channel });
                       }} />}
                     </Field>
-                    <Segmented label={`Payment for ${label}`} value={r.payment} onChange={(payment) => edit(r.id, { payment })} options={[{ id: "paid", label: "Paid" }, { id: "pending", label: "Pending" }]} />
+                    <Segmented full label={`Status for ${label}`} value={r.status} onChange={(status) => edit(r.id, { status })} options={STATUSES} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -93,7 +93,7 @@ export function BatchForm({ list, onClose }: { list: OrderSource[]; onClose: () 
                   {r.simple && <p className="text-[13px] text-warn">AI reading was not available, so this may have missed something</p>}
                   {r.open && (
                     <div className="grid gap-3 border-t border-line pt-3">
-                      <Segmented full label={`Channel for ${label}`} value={r.channel} options={CHANNELS} onChange={(channel) => edit(r.id, { channel, ...((channel === "market") !== (r.channel === "market") && { partyId: undefined, payment: channel === "market" ? "pending" : "paid" }) })} />
+                      <Segmented full label={`Channel for ${label}`} value={r.channel} options={CHANNELS} onChange={(channel) => edit(r.id, { channel, ...((channel === "market") !== (r.channel === "market") && { partyId: undefined }) })} />
                       <ul className="grid gap-2">
                         {products.map((p) => <li key={p.id} className="flex items-center justify-between gap-3"><div className="min-w-0"><p>{p.name}</p><p className="fig text-[13px] text-ink-3">{lira(r.channel === "market" ? p.wholesalePrice : p.retailPrice)} each</p></div><QtyInput label={`${p.name} for ${label}`} value={r.qty[p.id] ?? 0} onChange={(q) => edit(r.id, { qty: { ...r.qty, [p.id]: q } })} /></li>)}
                       </ul>

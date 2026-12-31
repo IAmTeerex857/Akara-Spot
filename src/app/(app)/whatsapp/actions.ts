@@ -83,6 +83,11 @@ export async function tell(orderId: string, stage: Stage): Promise<Told> {
   const told = await say(c.r, update(stage, { ...order, owed, how: order.delivery?.how, pay }, more));
   // Not sent, so it can be tried again.
   if (!told.ok) { await db.from("orders").update({ stage: was }).eq("id", orderId).eq("stage", stage); return told; }
+  // In their hands now, so a pre-order becomes a sale. Whether it was paid is recorded separately.
+  if (stage === "done" && order.pre) {
+    const { error: left } = await c.who.db.rpc("deliver_order", { p_order: orderId, p_paid: false });
+    if (left) note = "They have been thanked, but the order still says Pre-order. Open it and mark it as delivered";
+  }
   return { ok: true, note };
 }
 

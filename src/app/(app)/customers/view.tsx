@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { useActions } from "@/components/actions";
 import { Avatar, Button, Card, DeleteButton, EmptyState, IconButton, PageHeader, Pager, SearchInput, icon, usePage } from "@/components/ui";
-import { byName, count, sum } from "@/lib/calc";
+import { byName, count, delivered, sum } from "@/lib/calc";
 import { useMoney } from "@/lib/currency";
 import { useData } from "@/lib/store";
 
@@ -15,7 +15,7 @@ export function Customers() {
   const [q, setQ] = useState("");
   const rows = useMemo(() => byName(customers).filter((c) => `${c.name} ${c.phone} ${c.notes}`.toLowerCase().includes(q.trim().toLowerCase())).map((c) => {
     const mine = orders.filter((o) => o.channel !== "market" && (o.partyId === c.id || o.party === c.name));
-    return { c, orders: mine.length, spent: sum(mine.map((o) => o.total)) };
+    return { c, orders: mine.length, spent: sum(delivered(mine).map((o) => o.total)) };
   }), [customers, orders, q]);
   const pg = usePage(rows, 12);
   return (

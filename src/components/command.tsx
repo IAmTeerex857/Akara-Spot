@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { type ComponentType, useMemo, useState } from "react";
 import { Banknote, type LucideProps, Plus, ReceiptText, Search, Store, Truck, Users } from "lucide-react";
 import { WhatsAppIcon } from "./whatsapp-icon";
-import { balanceOf, byName, newestFirst, sum } from "@/lib/calc";
+import { creditOf, byName, newestFirst, sum } from "@/lib/calc";
 import { useMoney } from "@/lib/currency";
 import { formatDate } from "@/lib/dates";
 import { useData } from "@/lib/store";
@@ -38,7 +38,7 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
       ...actions.filter((a) => has(a.label)),
       ...pages.filter((p) => has(p.label)),
       ...byName(db.markets).filter((m) => has(m.name, m.contact, m.location)).slice(0, 4).map<Hit>((m) => {
-        const owed = sum(db.orders.filter((o) => o.channel === "market" && (o.partyId === m.id || o.party === m.name)).map(balanceOf));
+        const owed = sum(db.orders.filter((o) => o.channel === "market" && (o.partyId === m.id || o.party === m.name)).map(creditOf));
         return { key: m.id, group: "Markets", label: m.name, note: owed ? `${amount(owed)} owed` : m.location, icon: Store, run: go(`/orders?q=${encodeURIComponent(m.name)}`) };
       }),
       ...byName(db.customers).filter((c) => has(c.name)).slice(0, 4).map<Hit>((c) => ({ key: c.id, group: "Customers", label: c.name, icon: Users, run: () => open({ t: "customer", rec: c }) })),

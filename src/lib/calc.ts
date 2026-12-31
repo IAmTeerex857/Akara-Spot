@@ -1,5 +1,5 @@
-import type { Channel, DB, Delivery, DeliveryStop, Order, OrderItem, Period } from "./types.ts";
-import { inPeriod } from "./dates.ts";
+import type { Channel, DB, Delivery, DeliveryStop, Order, OrderItem, OrderStatus, Payment, Period } from "./types.ts";
+import { inPeriod, today } from "./dates.ts";
 
 export const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
 
@@ -8,16 +8,23 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocale
 /* Orders */
 export const orderTotal = (items: Pick<OrderItem, "qty" | "unitPrice">[]) => sum(items.map((i) => i.qty * i.unitPrice));
 export const paidOn = (o: Pick<Order, "payments">) => sum(o.payments.map((p) => p.amount));
-/** What is still owed. A part payment lowers it; a paid order owes nothing. */
+/** What is left to pay. A part payment lowers it; a paid order owes nothing. */
 export const balanceOf = (o: Pick<Order, "payment" | "total" | "payments">) =>
   o.payment === "paid" ? 0 : Math.max(0, o.total - paidOn(o));
+export const statusOf = (o: Pick<Order, "payment" | "pre">): OrderStatus => (o.pre ? "pre" : o.payment === "paid" ? "paid" : "credit");
+/** What they owe for things they already have. Nobody owes for a pre-order. */
+export const creditOf = (o: Pick<Order, "payment" | "total" | "payments" | "pre">) => (o.pre ? 0 : balanceOf(o));
+/** Orders that count as sales. */
+export const delivered = <T extends Pick<Order, "pre">>(orders: T[]) => orders.filter((o) => !o.pre);
+/** The day money came in. An older order typed in later as paid was paid on its own day, not on the day it was typed. */
+export const paidDay = (o: Pick<Order, "date" | "createdAt">, p: Pick<Payment, "date">) => (p.date > o.date && p.date === today(new Date(o.createdAt)) ? o.date : p.date);
 
 /** Everyone with something unpaid, biggest debt first. A saved customer or market is one line however its name was typed. */
 export interface Debt { party: string; owed: number; orders: number; days: number }
-export function whoOwes(orders: Pick<Order, "partyId" | "party" | "date" | "payment" | "total" | "payments">[], now: string): Debt[] {
+export function whoOwes(orders: Pick<Order, "partyId" | "party" | "date" | "payment" | "total" | "payments" | "pre">[], now: string): Debt[] {
   const by = new Map<string, Debt>();
   for (const o of orders) {
-    const owed = balanceOf(o);
+    const owed = creditOf(o);
     if (!owed) continue;
     const key = o.partyId ?? o.party.trim().toLowerCase();
     const days = Math.round((Date.parse(now) - Date.parse(o.date)) / 864e5);
@@ -29,10 +36,12 @@ export function whoOwes(orders: Pick<Order, "partyId" | "party" | "date" | "paym
 }
 
 /* Dashboard figures */
-export function figures(db: Pick<DB, "orders" | "expenses">) {
-  const revenue = sum(db.orders.map((o) => o.total));
-  const expenses = sum(db.expenses.map((e) => e.amount));
-  return { revenue, expenses, profit: revenue - expenses, outstanding: sum(db.orders.map(balanceOf)) };
+/** Money for the days chosen. Sales count on the day they are delivered, money on the day it comes in. What is owed is always everything. */
+export function figures(db: Pick<DB, "orders" | "expenses">, on: (date: string) => boolean = () => true) {
+  const sales = sum(delivered(db.orders).filter((o) => on(o.date)).map((o) => o.total));
+  const received = sum(db.orders.flatMap((o) => o.payments.filter((p) => on(paidDay(o, p))).map((p) => p.amount)));
+  const expenses = sum(db.expenses.filter((e) => on(e.date)).map((e) => e.amount));
+  return { sales, received, expenses, profit: received - expenses, outstanding: sum(db.orders.map(creditOf)) };
 }
 export function revenueByChannel(orders: Order[]): Record<Channel, number> {
   const r: Record<Channel, number> = { "walk-in": 0, direct: 0, market: 0 };

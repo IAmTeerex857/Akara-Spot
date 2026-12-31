@@ -182,10 +182,10 @@ export async function save<C extends Editable>(c: C, rec: DB[C][number], isNew: 
   if (r.error) return fail(r.error);
   apply({ table: c, row: r.data });
 }
-export async function saveOrder(o: Pick<Order, "id" | "channel" | "partyId" | "party" | "date" | "items" | "payment"> & Partial<Pick<Order, "fee" | "delivery">>) {
+export async function saveOrder(o: Pick<Order, "id" | "channel" | "partyId" | "party" | "date" | "items" | "payment"> & Partial<Pick<Order, "fee" | "delivery" | "pre">>) {
   const { data, error } = await supabase().rpc("save_order", {
     p_id: o.id, p_channel: o.channel, p_party_id: o.partyId ?? null, p_party: o.party, p_date: o.date, p_payment: o.payment,
-    p_fee: o.fee ?? null, p_delivery: o.delivery ?? null,
+    p_fee: o.fee ?? null, p_delivery: o.delivery ?? null, p_pre: o.pre ?? null,
     p_items: o.items.map(({ productId, qty, unitPrice }) => ({ productId, qty, unitPrice })),
   });
   if (error) return fail(error);
@@ -193,6 +193,12 @@ export async function saveOrder(o: Pick<Order, "id" | "channel" | "partyId" | "p
   // An order made from a WhatsApp request has its id. The database has settled the request, so show that now.
   const db = state.db;
   if (db?.requests.some((r) => r.id === o.id && r.status === "waiting")) set({ db: { ...db, requests: db.requests.map((r) => (r.id === o.id ? { ...r, status: "ordered" } : r)) } });
+}
+/** Hands a pre-order over, so it counts as a sale from today. */
+export async function deliverOrder(orderId: string, paid: boolean) {
+  const { data, error } = await supabase().rpc("deliver_order", { p_order: orderId, p_paid: paid });
+  if (error) return fail(error);
+  apply({ table: "orders", row: data });
 }
 export async function recordPayment(orderId: string, paymentId: string, amount: number) {
   const { data, error } = await supabase().rpc("record_payment", { p_order: orderId, p_payment: paymentId, p_amount: amount });

@@ -1,5 +1,12 @@
 export type Channel = "walk-in" | "direct" | "market";
 export type PaymentStatus = "paid" | "pending";
+/** What the office sees: handed over and paid, handed over and owed, or not handed over yet. */
+export type OrderStatus = "paid" | "credit" | "pre";
+export const STATUSES: { id: OrderStatus; label: string; note: string }[] = [
+  { id: "paid", label: "Paid", note: "Delivered, and the money is in" },
+  { id: "credit", label: "On credit", note: "Delivered, and they still owe you" },
+  { id: "pre", label: "Pre-order", note: "Not delivered yet. It becomes a sale when you deliver it" },
+];
 export type Terms = "Cash on delivery" | "Weekly credit" | "Consignment";
 export type ExpenseCategory = "Ingredients" | "Packaging" | "Labor" | "Utilities" | "Transport" | "Other";
 export type Period = "today" | "week" | "month" | "all";
@@ -64,6 +71,8 @@ export interface Order extends Rec {
   total: number;
   payment: PaymentStatus;
   payments: Payment[];
+  /** Written down but not delivered yet. Not a sale, and not owed. It can still be paid early. */
+  pre?: boolean;
   /** For bringing it to them. Part of the total. */
   fee: number;
   delivery?: OrderDelivery;

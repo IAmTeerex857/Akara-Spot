@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { balanceOf, figures, orderTotal, performance, summarizeStops, whoOwes } from "../src/lib/calc.ts";
+import { balanceOf, creditOf, figures, orderTotal, performance, statusOf, summarizeStops, whoOwes } from "../src/lib/calc.ts";
 import { matchParty, parseMessage, splitOrders } from "../src/lib/parse.ts";
 import { addDays, inPeriod, today } from "../src/lib/dates.ts";
 import { PRODUCTS, seed } from "./fixtures/sample.ts";
@@ -22,10 +22,23 @@ test("order total is qty times unit price; 10 Agege Bread at wholesale", () => {
 });
 test("money figures follow the PRD", () => {
   const f = figures(db);
-  assert.equal(f.revenue, db.orders.reduce((a, o) => a + o.total, 0));
-  assert.equal(f.profit, f.revenue - db.expenses.reduce((a, e) => a + e.amount, 0));
+  assert.equal(f.sales, db.orders.reduce((a, o) => a + o.total, 0));
+  assert.equal(f.sales, f.received + f.outstanding);
+  assert.equal(f.profit, f.received - db.expenses.reduce((a, e) => a + e.amount, 0));
   assert.equal(f.outstanding, db.orders.reduce((a, o) => a + balanceOf(o), 0));
   assert.ok(db.orders.every((o) => o.items.length > 0 && o.total === orderTotal(o.items)));
+});
+test("a pre-order is not a sale and not owed until it is delivered, but money paid early counts", () => {
+  const o = (x: object) => ({ id: "o", createdAt: Date.parse("2026-12-29T10:00:00Z"), channel: "direct" as const, party: "Mimi", date: "2026-12-29", items: [], total: 140, payment: "pending" as const, payments: [], fee: 0, ...x });
+  const at = (list: ReturnType<typeof o>[], day?: string) => { const f = figures({ orders: list, expenses: [] }, day ? (d) => d === day : undefined); return [f.sales, f.received, f.outstanding]; };
+  assert.deepEqual(at([o({ pre: true }), o({})]), [140, 0, 140]);
+  assert.deepEqual(at([o({ pre: true, payment: "paid", payments: [{ id: "p", amount: 140, date: "2026-12-30" }] })]), [0, 140, 0]);
+  assert.deepEqual([statusOf(o({ pre: true, payment: "paid" })), statusOf(o({})), statusOf(o({ payment: "paid" }))], ["pre", "credit", "paid"]);
+  assert.deepEqual([creditOf(o({ pre: true })), balanceOf(o({ pre: true }))], [0, 140]);
+  assert.equal(whoOwes([o({ pre: true })], "2026-12-30").length, 0);
+  // Typed in on the 29th as paid, for the 22nd: the money belongs to the 22nd. Paid later, it belongs to the day it came.
+  const old = o({ date: "2026-12-22", payment: "paid", payments: [{ id: "p", amount: 140, date: "2026-12-29" }] }), late = o({ date: "2026-12-22", payment: "paid", payments: [{ id: "p", amount: 140, date: "2026-12-31" }] });
+  assert.deepEqual([at([old], "2026-12-22")[1], at([old], "2026-12-29")[1], at([late], "2026-12-31")[1]], [140, 0, 140]);
 });
 test("payments lower what is owed", () => {
   const o = { total: 9600, payment: "pending" as const, payments: [] as { id: string; amount: number; date: string }[] };

@@ -8,7 +8,7 @@ const base = (r: Row) => ({ id: r.id as string, createdAt: Date.parse(r.created_
 export const toShop = (r: Row): Shop => ({ repliesOn: Boolean(r.replies_on), areas: Array.isArray(r.areas) ? r.areas : [], bank: r.bank ?? "" });
 export const toProduct = (r: Row): Product => ({ id: r.id, name: r.name, short: r.short, retailPrice: r.retail_price, wholesalePrice: r.wholesale_price });
 const read = {
-  orders: (r: Row): Order => ({ ...base(r), channel: r.channel, partyId: r.party_id ?? undefined, party: r.party, date: r.date, items: r.items, total: r.total, payment: r.payment, payments: r.payments, fee: r.fee ?? 0, delivery: r.delivery ?? undefined, stage: r.stage ?? undefined }),
+  orders: (r: Row): Order => ({ ...base(r), channel: r.channel, partyId: r.party_id ?? undefined, party: r.party, date: r.date, items: r.items, total: r.total, payment: r.payment, payments: r.payments, pre: Boolean(r.pre_order), fee: r.fee ?? 0, delivery: r.delivery ?? undefined, stage: r.stage ?? undefined }),
   customers: (r: Row): Customer => ({ ...base(r), name: r.name, phone: r.phone, notes: r.notes }),
   markets: (r: Row): Market => ({ ...base(r), name: r.name, contact: r.contact, phone: r.phone, location: r.location, terms: r.terms }),
   expenses: (r: Row): Expense => ({ ...base(r), desc: r.description, category: r.category, amount: r.amount, date: r.date }),

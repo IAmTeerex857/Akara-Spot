@@ -24,6 +24,8 @@
   --warn-soft: #faf0db;
   --bad: #b3261e;
   --bad-soft: #fbeae8;
+  --pre: #2f5b87;
+  --pre-soft: #e6eef6;
   --ch-market: #bf4f2b;
   --ch-walk-in: #1b8a6b;
   --ch-direct: #d99a2b;
@@ -54,6 +56,8 @@
   --warn-soft: #362a14;
   --bad: #f1897f;
   --bad-soft: #3c1f1c;
+  --pre: #93bfe8;
+  --pre-soft: #1b2c3d;
   --ch-market: #c8532c;
   --ch-walk-in: #2a9d8f;
   --ch-direct: #bf932e;
@@ -85,6 +89,8 @@
   --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
+  --color-pre: var(--pre);
+  --color-pre-soft: var(--pre-soft);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-geist-sans), var(--font-inter), sans-serif;
   --shadow-card: var(--sh-card);

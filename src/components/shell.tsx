@@ -12,6 +12,7 @@ import { MeContext, homeOf, isOffice, mayOpen, useMe } from "@/lib/me";
 import { needsYou } from "@/lib/requests";
 import { DataContext, load, start, useData, useStore } from "@/lib/store";
 import { BUSINESS_TZ, formatDate, today } from "@/lib/dates";
+import { statusOf } from "@/lib/calc";
 import { type Me, ROLES } from "@/lib/types";
 import { ActionsProvider, useActions } from "./actions";
 import { CurrencyToggle } from "./currency";
@@ -109,7 +110,7 @@ function NavLink({ href, label, icon: I, active, count, onClick }: { href: strin
 
 function NavGroups({ path, onClick }: { path: string; onClick?: () => void }) {
   const { orders, requests } = useData();
-  const counts: Record<string, number> = { "/orders": orders.filter((o) => o.payment === "pending").length, "/whatsapp": requests.filter(needsYou).length };
+  const counts: Record<string, number> = { "/orders": orders.filter((o) => statusOf(o) !== "paid").length, "/whatsapp": requests.filter(needsYou).length };
   const me = useMe();
   return (
     <>
